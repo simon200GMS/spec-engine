@@ -1,0 +1,92 @@
+"""Base provider interface and shared JSON-completion plumbing.
+
+A real provider only needs to implement :meth:`LLMProvider.complete` (a single
+system+user -> text call). The two domain methods used by the service layer —
+:meth:`generate_questions` and :meth:`generate_specification` — are implemented
+once here in terms of ``complete`` and tolerant JSON parsing, so every text
+model behaves identically. The mock provider overrides the domain methods
+directly because it has no underlying model to call.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from abc import ABC, abstractmethod
+
+from .. import prompts
+
+
+class LLMError(RuntimeError):
+    """Raised when a provider fails or returns unusable output."""
+
+
+class LLMProvider(ABC):
+    name: str = "base"
+
+    @property
+    def model_name(self) -> str:
+        return ""
+
+    @abstractmethod
+    def complete(self, *, system: str, user: str, max_tokens: int = 4096) -> str:
+        """Return the model's text completion for the given system+user prompt."""
+        raise NotImplementedError
+
+    # --- Domain methods (shared) ------------------------------------------
+    def generate_questions(self, idea: str) -> list[dict]:
+        raw = self.complete(
+            system=prompts.INTAKE_SYSTEM,
+            user=prompts.intake_user_prompt(idea),
+            max_tokens=1500,
+        )
+        data = _extract_json(raw)
+        questions = data.get("questions", []) if isinstance(data, dict) else []
+        cleaned = []
+        for q in questions:
+            text = (q.get("question") or "").strip()
+            if text:
+                cleaned.append(
+                    {"question": text, "helptext": (q.get("helptext") or "").strip()}
+                )
+        return cleaned
+
+    def generate_specification(
+        self, idea: str, qa_pairs: list[tuple[str, str]], volume: int
+    ) -> dict:
+        raw = self.complete(
+            system=prompts.SPEC_SYSTEM,
+            user=prompts.spec_user_prompt(idea, qa_pairs, volume),
+            max_tokens=8000,
+        )
+        data = _extract_json(raw)
+        if not isinstance(data, dict) or "sections" not in data:
+            raise LLMError("Provider did not return a valid specification payload.")
+        return data
+
+
+def _extract_json(text: str) -> dict:
+    """Best-effort parse of a JSON object from a model response.
+
+    Handles fenced ```json blocks and leading/trailing prose by locating the
+    outermost balanced braces.
+    """
+    if not text:
+        raise LLMError("Empty response from LLM provider.")
+
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    candidate = fenced.group(1) if fenced else None
+
+    if candidate is None:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            candidate = text[start : end + 1]
+
+    if candidate is None:
+        raise LLMError("No JSON object found in LLM response.")
+
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"Could not parse JSON from LLM response: {exc}") from exc

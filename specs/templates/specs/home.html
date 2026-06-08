@@ -1,0 +1,62 @@
+{% extends "specs/base.html" %}
+
+{% block content %}
+<div class="hero">
+  <div>
+    <h1>Turn a product idea into an engineer-ready specification.</h1>
+    <p class="lead">
+      Describe your idea in plain language. SpecForge asks a few clarifying
+      questions, then generates a complete product specification &mdash; overview,
+      features, hardware &amp; software requirements, bill of materials, costed
+      estimate, compliance, and a manufacturing plan you can hand straight to a
+      factory.
+    </p>
+
+    <div class="card">
+      <h2>Start a new product</h2>
+      <form method="post" action="{% url 'specs:home' %}">
+        {% csrf_token %}
+        <div class="form-row">
+          <label for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+          {{ form.title }}
+          {{ form.title.errors }}
+        </div>
+        <div class="form-row">
+          <label for="{{ form.idea.id_for_label }}">{{ form.idea.label }}</label>
+          {{ form.idea }}
+          {{ form.idea.errors }}
+          <p class="help">Tip: include who it's for, what it does, and any size/price constraints.</p>
+        </div>
+        <button class="btn lg" type="submit">Generate clarifying questions &rarr;</button>
+      </form>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Recent products</h2>
+      {% if products %}
+        <ul class="plist">
+          {% for p in products %}
+            <li>
+              <div>
+                <div class="title">
+                  {% if p.has_specification %}
+                    <a href="{% url 'specs:spec_detail' p.pk %}">{{ p }}</a>
+                  {% else %}
+                    <a href="{% url 'specs:product_detail' p.pk %}">{{ p }}</a>
+                  {% endif %}
+                </div>
+                <div class="meta">{{ p.created_at|date:"M j, Y" }}</div>
+              </div>
+              <span class="badge {{ p.status }}">{{ p.get_status_display }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="empty">No products yet. Enter your first idea to get started.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

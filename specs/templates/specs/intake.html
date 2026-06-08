@@ -1,0 +1,79 @@
+{% extends "specs/base.html" %}
+
+{% block title %}{{ product }} &middot; Intake{% endblock %}
+
+{% block content %}
+<div style="max-width:760px;margin:0 auto;">
+  <p><a href="{% url 'specs:home' %}">&larr; All products</a></p>
+
+  <div class="card">
+    <span class="badge {{ product.status }}">{{ product.get_status_display }}</span>
+    <h1 style="margin-top:10px;">{{ product.title|default:"Your product idea" }}</h1>
+    <p class="help" style="margin-bottom:10px;">The idea you submitted:</p>
+    <p class="idea-quote">{{ product.idea|linebreaksbr }}</p>
+  </div>
+
+  {% if product.status == 'failed' and not product.questions.all %}
+    <div class="card">
+      <h2>Intake couldn't start</h2>
+      <p class="help">The AI provider returned an error. Check your provider
+        configuration (or use the offline mock provider) and try again.</p>
+      <form method="post" action="{% url 'specs:regenerate_questions' product.pk %}">
+        {% csrf_token %}
+        <button class="btn" type="submit">Retry intake</button>
+      </form>
+    </div>
+  {% else %}
+    <div class="card">
+      <h2>A few clarifying questions</h2>
+      <p class="help">These were generated from your idea. Better answers produce a
+        sharper specification &mdash; but you can generate at any point.</p>
+
+      <form id="intake-form" method="post"
+            action="{% url 'specs:generate' product.pk %}">
+        {% csrf_token %}
+        {% for q in product.questions.all %}
+          <div class="qitem">
+            <label for="q_{{ q.id }}">
+              <span class="qnum">{{ forloop.counter }}.</span>{{ q.question }}
+            </label>
+            <textarea class="field" id="q_{{ q.id }}" name="q_{{ q.id }}" rows="2"
+                      hx-post="{% url 'specs:save_answers' product.pk %}"
+                      hx-trigger="change, keyup changed delay:800ms"
+                      hx-target="#intake-status" hx-swap="outerHTML"
+                      hx-include="#intake-form">{{ q.answer }}</textarea>
+            {% if q.helptext %}<p class="help">{{ q.helptext }}</p>{% endif %}
+          </div>
+        {% endfor %}
+
+        {% include "specs/partials/intake_status.html" %}
+
+        <div class="toolbar" style="margin-top:22px;">
+          <button class="btn lg" type="submit">
+            <span class="spinner">⏳</span>
+            Generate full specification &rarr;
+          </button>
+          <span class="grow"></span>
+        </div>
+        <p class="help no-print">Generation calls the configured AI provider and may
+          take several seconds.</p>
+      </form>
+    </div>
+
+    <div class="card no-print">
+      <div class="toolbar">
+        <form method="post" action="{% url 'specs:regenerate_questions' product.pk %}">
+          {% csrf_token %}
+          <button class="btn secondary" type="submit">Regenerate questions</button>
+        </form>
+        <span class="grow"></span>
+        <form method="post" action="{% url 'specs:delete_product' product.pk %}"
+              onsubmit="return confirm('Delete this product and its questions?');">
+          {% csrf_token %}
+          <button class="btn danger" type="submit">Delete</button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

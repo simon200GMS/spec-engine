@@ -1,0 +1,221 @@
+{% extends "specs/base.html" %}
+{% load spec_extras %}
+
+{% block title %}{{ product.title|default:product }} &middot; Specification{% endblock %}
+
+{% block content %}
+<div class="toolbar no-print">
+  <a href="{% url 'specs:home' %}" class="btn ghost">&larr; All products</a>
+  <span class="grow"></span>
+  <a href="{% url 'specs:product_detail' product.pk %}" class="btn secondary">Edit answers</a>
+  <form method="post" action="{% url 'specs:generate' product.pk %}">
+    {% csrf_token %}
+    <button class="btn secondary" type="submit">Regenerate</button>
+  </form>
+  <button class="btn" type="button" onclick="window.print()">Print / Save PDF</button>
+</div>
+
+<div class="doc-layout">
+  <!-- Table of contents -->
+  <nav class="toc no-print">
+    <ol>
+      <li><a href="#s1">1. Product Overview</a></li>
+      <li><a href="#s2">2. Target Customer</a></li>
+      <li><a href="#s3">3. Features List</a></li>
+      <li><a href="#s4">4. User Flow</a></li>
+      <li><a href="#s5">5. Hardware Requirements</a></li>
+      <li><a href="#s6">6. Software Requirements</a></li>
+      <li><a href="#s7">7. Manufacturing Cost</a></li>
+      <li><a href="#s8">8. Bill of Materials</a></li>
+      <li><a href="#s9">9. Compliance</a></li>
+      <li><a href="#s10">10. Prototype Requirements</a></li>
+      <li><a href="#s11">11. Manufacturing Requirements</a></li>
+    </ol>
+  </nav>
+
+  <article class="doc">
+    <header class="doc-header">
+      <div class="kicker">Product Specification</div>
+      <h1>{{ product.title|default:product }}</h1>
+      <div class="doc-meta">
+        <span>Revision <b>{{ spec.revision }}</b></span>
+        <span>Generated <b>{{ spec.generated_at|date:"M j, Y" }}</b></span>
+        <span>Volume basis <b>{{ spec.target_unit_volume|floatformat:0 }}/yr</b></span>
+        <span>Est. unit cost <b>{{ spec.amortized_unit_cost|money:spec.currency }}</b></span>
+        <span class="no-print">Engine <b>{{ spec.provider|default:"—" }}{% if spec.model_name %} ({{ spec.model_name }}){% endif %}</b></span>
+      </div>
+    </header>
+
+    <!-- 1. Overview -->
+    <section class="section" id="s1">
+      <h2>1. Product Overview</h2>
+      <div class="prose">{{ s.overview.body|markdown }}</div>
+    </section>
+
+    <!-- 2. Target Customer -->
+    <section class="section" id="s2">
+      <h2>2. Target Customer</h2>
+      <div class="prose">{{ s.target_customer.body|markdown }}</div>
+    </section>
+
+    <!-- 3. Features -->
+    <section class="section" id="s3">
+      <h2>3. Features List</h2>
+      {% if features %}
+        <table class="data">
+          <thead>
+            <tr><th style="width:34px;">#</th><th>Feature</th><th>Description</th><th>Priority</th></tr>
+          </thead>
+          <tbody>
+            {% for f in features %}
+              <tr>
+                <td>{{ forloop.counter }}</td>
+                <td><strong>{{ f.name }}</strong></td>
+                <td>{{ f.description }}</td>
+                <td><span class="prio {{ f.priority }}">{{ f.get_priority_display }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}<p class="empty">No features generated.</p>{% endif %}
+    </section>
+
+    <!-- 4. User Flow -->
+    <section class="section" id="s4">
+      <h2>4. User Flow</h2>
+      <div class="prose">{{ s.user_flow.body|markdown }}</div>
+    </section>
+
+    <!-- 5. Hardware -->
+    <section class="section" id="s5">
+      <h2>5. Hardware Requirements</h2>
+      <div class="prose">{{ s.hardware_requirements.body|markdown }}</div>
+    </section>
+
+    <!-- 6. Software -->
+    <section class="section" id="s6">
+      <h2>6. Software Requirements</h2>
+      <div class="prose">{{ s.software_requirements.body|markdown }}</div>
+    </section>
+
+    <!-- 7. Manufacturing Cost -->
+    <section class="section" id="s7">
+      <h2>7. Estimated Manufacturing Cost</h2>
+      <div class="cost-summary">
+        <div class="cost-card">
+          <div class="k">BOM (components)</div>
+          <div class="v">{{ spec.bom_unit_cost|money:spec.currency }}</div>
+        </div>
+        <div class="cost-card">
+          <div class="k">Per-unit total</div>
+          <div class="v">{{ spec.per_unit_cost|money:spec.currency }}</div>
+        </div>
+        <div class="cost-card em">
+          <div class="k">Landed unit cost*</div>
+          <div class="v">{{ spec.amortized_unit_cost|money:spec.currency }}</div>
+        </div>
+      </div>
+
+      <h3>Per-unit cost breakdown</h3>
+      <table class="data">
+        <thead><tr><th>Item</th><th>Category</th><th class="num">Amount</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Components (from BOM)</strong></td>
+            <td>Components</td>
+            <td class="num">{{ spec.bom_unit_cost|money:spec.currency }}</td>
+            <td>Sum of bill of materials</td>
+          </tr>
+          {% for c in per_unit_lines %}
+            <tr>
+              <td>{{ c.label }}</td>
+              <td>{{ c.get_category_display }}</td>
+              <td class="num">{{ c.amount|money:spec.currency }}</td>
+              <td>{{ c.notes }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr><td colspan="2">Per-unit total</td>
+            <td class="num">{{ spec.per_unit_cost|money:spec.currency }}</td><td></td></tr>
+        </tfoot>
+      </table>
+
+      {% if one_time_lines %}
+        <h3>One-time costs (NRE &amp; tooling)</h3>
+        <table class="data">
+          <thead><tr><th>Item</th><th>Category</th><th class="num">Amount</th><th>Notes</th></tr></thead>
+          <tbody>
+            {% for c in one_time_lines %}
+              <tr>
+                <td>{{ c.label }}</td>
+                <td>{{ c.get_category_display }}</td>
+                <td class="num">{{ c.amount|money:spec.currency }}</td>
+                <td>{{ c.notes }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr><td colspan="2">One-time total</td>
+              <td class="num">{{ spec.one_time_cost|money:spec.currency }}</td><td></td></tr>
+          </tfoot>
+        </table>
+      {% endif %}
+      <p class="help">*Landed unit cost = per-unit total + one-time costs amortized
+        over {{ spec.target_unit_volume|floatformat:0 }} units. Estimates only;
+        confirm with supplier quotes.</p>
+    </section>
+
+    <!-- 8. BOM -->
+    <section class="section" id="s8">
+      <h2>8. Bill of Materials</h2>
+      {% if bom_items %}
+        <table class="data">
+          <thead>
+            <tr>
+              <th style="width:34px;">#</th><th>Component</th><th>Category</th>
+              <th class="num">Qty</th><th class="num">Unit</th><th class="num">Total</th>
+              <th>Supplier hint</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in bom_items %}
+              <tr>
+                <td>{{ forloop.counter }}</td>
+                <td><strong>{{ b.component }}</strong>{% if b.description %}<br><span class="meta">{{ b.description }}</span>{% endif %}</td>
+                <td>{{ b.category }}</td>
+                <td class="num">{{ b.quantity }}</td>
+                <td class="num">{{ b.unit_cost|money:spec.currency }}</td>
+                <td class="num">{{ b.line_total|money:spec.currency }}</td>
+                <td>{{ b.supplier_hint }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr><td colspan="5">BOM unit total</td>
+              <td class="num">{{ spec.bom_unit_cost|money:spec.currency }}</td><td></td></tr>
+          </tfoot>
+        </table>
+      {% else %}<p class="empty">No BOM items generated.</p>{% endif %}
+    </section>
+
+    <!-- 9. Compliance -->
+    <section class="section" id="s9">
+      <h2>9. Compliance Requirements</h2>
+      <div class="prose">{{ s.compliance.body|markdown }}</div>
+    </section>
+
+    <!-- 10. Prototype -->
+    <section class="section" id="s10">
+      <h2>10. Prototype Requirements</h2>
+      <div class="prose">{{ s.prototype_requirements.body|markdown }}</div>
+    </section>
+
+    <!-- 11. Manufacturing -->
+    <section class="section" id="s11">
+      <h2>11. Manufacturing Requirements</h2>
+      <div class="prose">{{ s.manufacturing_requirements.body|markdown }}</div>
+    </section>
+  </article>
+</div>
+{% endblock %}
