@@ -1,0 +1,31 @@
+<p class="no-print"><a href="{% url 'engineering:dashboard' %}">&larr; Dashboard</a></p>
+<div class="proj-head">
+  <div>
+    <h1>{{ project.title|default:project }}</h1>
+    <p class="meta">{{ project.idea }}</p>
+  </div>
+  <div style="text-align:right;">
+    {% with rev=project.spec_review %}
+      <span class="badge {% if rev %}{{ rev.status }}{% else %}pending{% endif %}">
+        {% if rev %}{{ rev.get_status_display }}{% else %}Pending review{% endif %}
+      </span>
+    {% endwith %}
+    <div class="progress-wrap" style="margin-top:8px;width:180px;">
+      <div class="progress"><span style="width:{{ progress.pct }}%"></span></div>
+      <span class="meta">{{ progress.done }}/{{ progress.total }}</span>
+    </div>
+  </div>
+</div>
+
+<nav class="subnav">
+  <a href="{% url 'engineering:review' project.pk %}" class="{% if active == 'review' %}active{% endif %}">Review</a>
+  <a href="{% url 'engineering:hardware' project.pk %}" class="{% if active == 'hardware' %}active{% endif %}">Hardware</a>
+  <a href="{% url 'engineering:bom' project.pk %}" class="{% if active == 'bom' %}active{% endif %}">BOM</a>
+  <a href="{% url 'engineering:tasks' project.pk %}" class="{% if active == 'tasks' %}active{% endif %}">Tasks</a>
+  <a href="{% url 'engineering:files' project.pk %}" class="{% if active == 'files' %}active{% endif %}">Files</a>
+  <a href="{% url 'engineering:decisions' project.pk %}" class="{% if active == 'decisions' %}active{% endif %}">Decisions</a>
+  <a href="{% url 'engineering:assistant' project.pk %}" class="{% if active == 'assistant' %}active{% endif %}">AI Assistant</a>
+  {% if project.has_specification %}
+    <a href="{% url 'specs:spec_detail' project.pk %}" target="_blank">Full spec ↗</a>
+  {% endif %}
+</nav>

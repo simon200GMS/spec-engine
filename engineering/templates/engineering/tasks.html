@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Tasks{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Engineering Tasks</h2>
+    <div class="kanban">
+      {% for col in columns %}
+        <div class="kcol">
+          <h4>{{ col.label }} ({{ col.tasks|length }})</h4>
+          {% for t in col.tasks %}
+            {% include "engineering/partials/task_card.html" %}
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>New task</h2>
+      <form method="post" action="{% url 'engineering:create_task' project.pk %}">
+        {% csrf_token %}
+        <div class="form-row">{{ task_form.title.label_tag }}{{ task_form.title }}</div>
+        <div class="form-row">{{ task_form.kind.label_tag }}{{ task_form.kind }}</div>
+        <div class="form-row">{{ task_form.priority.label_tag }}{{ task_form.priority }}</div>
+        <div class="form-row">{{ task_form.assignee.label_tag }}{{ task_form.assignee }}</div>
+        <div class="form-row">{{ task_form.due_date.label_tag }}{{ task_form.due_date }}</div>
+        <div class="form-row">{{ task_form.notes.label_tag }}{{ task_form.notes }}</div>
+        <button class="btn" type="submit">Create task</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

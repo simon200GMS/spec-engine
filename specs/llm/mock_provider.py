@@ -31,6 +31,79 @@ class MockProvider(LLMProvider):
     def complete(self, *, system: str, user: str, max_tokens: int = 4096) -> str:
         return "{}"
 
+    def answer(self, *, system: str, user: str, max_tokens: int = 1500) -> str:
+        """Offline, intent-aware engineering guidance for the assistant."""
+        q = user.lower()
+
+        def has(*words):
+            return any(w in q for w in words)
+
+        if has("battery life", "battery last", "run time", "runtime", "how long"):
+            body = (
+                "To extend battery life: (1) put the MCU into a low-power sleep state "
+                "during idle and wake on input; (2) dim or gate the display backlight, "
+                "which is usually the largest draw; (3) gate power to audio and LEDs "
+                "when unused; (4) consider a larger-capacity Li-Po if the enclosure "
+                "allows. Runtime ≈ battery capacity (mAh) ÷ average current draw (mA), "
+                "so reducing average draw has a linear payoff."
+            )
+        elif has("lower-cost", "lower cost", "cheaper", "reduce manufacturing cost", "reduce cost", "cost down", "save money"):
+            body = (
+                "Cost-reduction levers, highest impact first: (1) consolidate the MCU + "
+                "wireless into a single SoC; (2) drop the display a tier (size/resolution) "
+                "if the UX allows; (3) renegotiate the highest line-items in the BOM at "
+                "volume and qualify a second source; (4) simplify the enclosure (fewer "
+                "parts, no secondary operations); (5) move from rechargeable to a coin "
+                "cell if duty cycle permits. Re-quote the top 3 BOM lines first — they "
+                "usually hold most of the savings."
+            )
+        elif has("microcontroller", "mcu", "processor", "soc"):
+            body = (
+                "For a low-power handheld UI device, common choices: STM32G0/G4 "
+                "(cheap, low-power, good ecosystem), ESP32-S3 (built-in Wi-Fi/BLE if "
+                "you need wireless, more RAM for graphics), or Nordic nRF52840 (BLE-"
+                "first, excellent power profile). Pick based on whether you need "
+                "wireless and how much RAM your UI/graphics library requires."
+            )
+        elif has("display", "screen", "lcd", "oled"):
+            body = (
+                "Display options by cost/quality: monochrome OLED (cheapest, crisp, "
+                "low power, small); 1.8–2.4\" TFT/IPS LCD (color, mid-cost, needs "
+                "backlight power); higher-res IPS (best looking, highest cost/power). "
+                "Match resolution to your UI density and confirm the interface (SPI vs "
+                "parallel) fits your MCU's bandwidth."
+            )
+        elif has("compatib", "work together", "fit together", "interface"):
+            body = (
+                "Compatibility checklist: (1) voltage rails — confirm every part runs "
+                "from your regulated rails (e.g. 3.3 V); (2) logic levels match between "
+                "MCU and peripherals; (3) the MCU has the required buses free (SPI/I²C/"
+                "I²S/UART) and enough GPIO; (4) peak current (display backlight + audio "
+                "+ radio) is within the regulator and battery discharge limits; (5) the "
+                "RF module has antenna keep-out and isn't blocked by the enclosure."
+            )
+        elif has("alternative", "alternatives", "substitute", "replace", "swap", "second source"):
+            body = (
+                "When proposing alternatives, hold the interface and footprint constant "
+                "where possible to avoid a board respin, qualify at least two sources, "
+                "and compare on unit cost at volume, lead time, power, and lifecycle/"
+                "availability. Log the swap as a design decision with the reason."
+            )
+        else:
+            body = (
+                "Here's a general engineering read on this project. Focus first on the "
+                "highest-cost and highest-risk subsystems (display, battery, RF), confirm "
+                "component compatibility on voltage and buses, and keep average power low "
+                "to protect battery life. Ask me a specific question — cost, battery life, "
+                "MCU/display options, or compatibility — for a targeted recommendation."
+            )
+
+        return (
+            body
+            + "\n\n_(Offline assistant — set LLM_PROVIDER=anthropic with an API key "
+            "for project-specific analysis grounded in your live BOM and components.)_"
+        )
+
     def generate_questions(self, idea: str) -> list[dict]:
         return [
             {

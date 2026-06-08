@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Hardware{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<h2>Hardware Design</h2>
+<p class="lead">Select or change the component for each subsystem. Changes are logged
+  to the <a href="{% url 'engineering:decisions' project.pk %}">design-decision history</a>.</p>
+
+{% for r in rows %}
+  <details class="hw-row" {% if not r.selection %}open{% endif %}>
+    <summary>
+      <span>
+        <span class="hw-cat">{{ r.label }}</span><br>
+        {% if r.selection %}<strong>{{ r.selection.display_name }}</strong>
+          <span class="meta">· {{ r.selection.unit_cost }} × {{ r.selection.quantity }} = {{ r.selection.line_total }}</span>
+        {% else %}<span class="meta">Not selected</span>{% endif %}
+      </span>
+      <span class="btn ghost">{% if can_edit %}Change ▾{% else %}View ▾{% endif %}</span>
+    </summary>
+
+    {% if can_edit %}
+    <form method="post" action="{% url 'engineering:change_component' project.pk %}" class="hw-form">
+      {% csrf_token %}
+      <input type="hidden" name="category" value="{{ r.category }}">
+      <div><label>From catalog</label>{{ r.form.component }}</div>
+      <div><label>Or custom name</label>{{ r.form.name_override }}</div>
+      <div><label>Quantity</label>{{ r.form.quantity }}</div>
+      <div><label>Unit cost override</label>{{ r.form.unit_cost_override }}</div>
+      <div><label>Supplier</label>{{ r.form.supplier }}</div>
+      <div class="full"><label>Reason for change (logged)</label>{{ r.form.reason }}</div>
+      <div class="full"><button class="btn" type="submit">Save {{ r.label }}</button></div>
+    </form>
+    {% else %}
+      <p class="meta" style="margin-top:12px;">You don't have edit access to this project.</p>
+    {% endif %}
+  </details>
+{% endfor %}
+{% endblock %}

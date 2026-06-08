@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · AI Assistant{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<h2>AI Engineering Assistant</h2>
+<p class="lead">Ask about cost, battery life, component choices, or compatibility. The
+  assistant analyses this project's specification, selected components, and BOM.</p>
+
+<div class="card">
+  <div id="messages">
+    {% include "engineering/partials/assistant_messages.html" %}
+  </div>
+
+  <div class="suggest">
+    {% for s in suggestions %}
+      <button type="button"
+              onclick="document.getElementById('q').value=this.textContent;document.getElementById('ask-form').requestSubmit();">
+        {{ s }}
+      </button>
+    {% endfor %}
+  </div>
+
+  <form id="ask-form" hx-post="{% url 'engineering:assistant_ask' project.pk %}"
+        hx-target="#messages" hx-swap="innerHTML"
+        hx-on::after-request="this.reset()" hx-indicator="#thinking">
+    <textarea class="field" id="q" name="question" rows="2"
+              placeholder="e.g. Suggest a lower-cost microcontroller" required></textarea>
+    <div class="toolbar" style="margin-top:8px;">
+      <button class="btn" type="submit">Ask assistant</button>
+      <span id="thinking" class="htmx-indicator meta">Thinking…</span>
+    </div>
+  </form>
+</div>
+{% endblock %}

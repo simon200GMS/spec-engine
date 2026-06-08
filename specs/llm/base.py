@@ -34,6 +34,14 @@ class LLMProvider(ABC):
         raise NotImplementedError
 
     # --- Domain methods (shared) ------------------------------------------
+    def answer(self, *, system: str, user: str, max_tokens: int = 1500) -> str:
+        """Free-text completion (used by the engineering assistant).
+
+        Real providers inherit this (delegates to ``complete``). The mock
+        provider overrides it to return a useful offline response.
+        """
+        return self.complete(system=system, user=user, max_tokens=max_tokens)
+
     def generate_questions(self, idea: str) -> list[dict]:
         raw = self.complete(
             system=prompts.INTAKE_SYSTEM,

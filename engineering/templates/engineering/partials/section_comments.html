@@ -1,0 +1,9 @@
+{% for c in comments %}
+  <div class="comment">
+    <span class="who">{{ c.author.get_username|default:"—" }}</span>
+    <span class="when">· {{ c.created_at|date:"M j, g:i a" }}</span>
+    <div>{{ c.body }}</div>
+  </div>
+{% empty %}
+  <p class="meta">No comments yet.</p>
+{% endfor %}

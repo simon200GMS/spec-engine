@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% load spec_extras %}
+{% block title %}{{ project.title|default:project }} · BOM{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="proj-head">
+  <h2>Bill of Materials</h2>
+  {% if can_edit %}
+  <form method="post" action="{% url 'engineering:seed_bom' project.pk %}">
+    {% csrf_token %}
+    {% if lines %}<input type="hidden" name="force" value="1">{% endif %}
+    <button class="btn secondary" type="submit">
+      {% if lines %}Re-import from spec{% else %}Import from specification{% endif %}
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="cost-summary">
+  <div class="cost-card"><div class="k">BOM lines</div><div class="v">{{ summary.line_count }}</div></div>
+  <div class="cost-card"><div class="k">Component selections</div><div class="v">{{ summary.component_total|money }}</div></div>
+  <div class="cost-card em"><div class="k">BOM unit total</div><div class="v">{{ summary.bom_total|money }}</div></div>
+</div>
+
+{% if lines %}
+  <table class="data">
+    <thead><tr>
+      <th>#</th><th>Component</th><th>Category</th><th class="num">Qty</th>
+      <th class="num">Unit</th><th class="num">Total</th><th>Supplier</th>
+    </tr></thead>
+    <tbody>
+      {% for l in lines %}
+        <tr>
+          <td>{{ forloop.counter }}</td>
+          <td><strong>{{ l.name }}</strong>{% if l.description %}<br><span class="meta">{{ l.description }}</span>{% endif %}</td>
+          <td>{{ l.get_category_display }}</td>
+          <td class="num">{{ l.quantity }}</td>
+          <td class="num">{{ l.unit_cost|money }}</td>
+          <td class="num">{{ l.line_total|money }}</td>
+          <td>{{ l.supplier.name|default:l.notes|default:"—" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="5">Unit total</td><td class="num">{{ summary.bom_total|money }}</td><td></td></tr></tfoot>
+  </table>
+  <p class="help">Edit line items and suppliers in the
+    <a href="/admin/engineering/bomline/">admin</a> or via the
+    <a href="/api/bom-lines/?project={{ project.pk }}">API</a>. (Inline editing UI is a next iteration.)</p>
+{% else %}
+  <div class="card"><p class="empty">No BOM yet. Import the specification's bill of materials to start.</p></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,13 @@
+{% for d in discussions %}
+  {% if not d.internal_only or profile.can_engineer %}
+  <div class="comment">
+    <span class="src {{ d.source }}">{{ d.get_source_display }}</span>
+    <span class="who">{{ d.author.get_username|default:"—" }}</span>
+    <span class="when">· {{ d.created_at|date:"M j, g:i a" }}</span>
+    {% if d.internal_only %}<span class="meta">· internal</span>{% endif %}
+    <div>{{ d.body|linebreaksbr }}</div>
+  </div>
+  {% endif %}
+{% empty %}
+  <p class="meta">No discussion yet.</p>
+{% endfor %}

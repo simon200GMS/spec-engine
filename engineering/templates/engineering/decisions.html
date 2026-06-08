@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Decisions{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Design Decision Log</h2>
+    <p class="lead">Every engineering change — what changed, why, by whom, and when.</p>
+    {% if decisions %}
+      <table class="data">
+        <thead><tr><th>Change</th><th>From → To</th><th>Reason</th><th>Engineer</th><th>Date</th></tr></thead>
+        <tbody>
+          {% for d in decisions %}
+            <tr>
+              <td><strong>{{ d.title }}</strong>{% if d.category %}<br><span class="kind-chip">{{ d.get_category_display }}</span>{% endif %}</td>
+              <td><span class="meta">{{ d.original_value|default:"—" }}</span> → <strong>{{ d.new_value|default:"—" }}</strong></td>
+              <td>{{ d.reason }}</td>
+              <td>{{ d.engineer.get_username|default:"—" }}</td>
+              <td class="meta">{{ d.created_at|date:"M j, Y" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="card"><p class="empty">No decisions logged yet. Component changes and manual
+        entries appear here.</p></div>
+    {% endif %}
+  </div>
+
+  <div>
+    {% if can_edit %}
+    <div class="card">
+      <h2>Log a decision</h2>
+      <form method="post" action="{% url 'engineering:add_decision' project.pk %}">
+        {% csrf_token %}
+        <div class="form-row">{{ decision_form.title.label_tag }}{{ decision_form.title }}</div>
+        <div class="form-row">{{ decision_form.category.label_tag }}{{ decision_form.category }}</div>
+        <div class="form-row">{{ decision_form.original_value.label_tag }}{{ decision_form.original_value }}</div>
+        <div class="form-row">{{ decision_form.new_value.label_tag }}{{ decision_form.new_value }}</div>
+        <div class="form-row">{{ decision_form.reason.label_tag }}{{ decision_form.reason }}</div>
+        <button class="btn" type="submit">Log decision</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

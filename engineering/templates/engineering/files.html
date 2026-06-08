@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Files{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Project Files</h2>
+    {% if files %}
+      <table class="data">
+        <thead><tr><th>File</th><th>Type</th><th>Uploaded by</th><th>Date</th></tr></thead>
+        <tbody>
+          {% for f in files %}
+            <tr>
+              <td><a href="{{ f.file.url }}" target="_blank">{{ f.title|default:f.file.name }}</a>
+                {% if f.description %}<br><span class="meta">{{ f.description }}</span>{% endif %}</td>
+              <td><span class="kind-chip">{{ f.get_kind_display }}</span></td>
+              <td>{{ f.uploaded_by.get_username|default:"—" }}</td>
+              <td class="meta">{{ f.uploaded_at|date:"M j, Y" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="card"><p class="empty">No files uploaded yet.</p></div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Upload</h2>
+      <p class="help">Schematics, PCB, CAD, firmware, datasheets, prototype photos.</p>
+      <form method="post" action="{% url 'engineering:upload_file' project.pk %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="form-row">{{ file_form.kind.label_tag }}{{ file_form.kind }}</div>
+        <div class="form-row">{{ file_form.file.label_tag }}{{ file_form.file }}</div>
+        <div class="form-row">{{ file_form.title.label_tag }}{{ file_form.title }}</div>
+        <div class="form-row">{{ file_form.description.label_tag }}{{ file_form.description }}</div>
+        <button class="btn" type="submit">Upload file</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

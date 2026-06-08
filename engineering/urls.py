@@ -1,0 +1,33 @@
+from django.urls import path
+
+from . import views
+
+app_name = "engineering"
+
+urlpatterns = [
+    path("", views.dashboard, name="dashboard"),
+    path("p/<int:pk>/", views.review, name="review"),
+    path("p/<int:pk>/review/save/", views.save_review, name="save_review"),
+    path("p/<int:pk>/comment/", views.add_section_comment, name="add_section_comment"),
+    path("p/<int:pk>/assign/", views.assign_engineer, name="assign_engineer"),
+    path("p/<int:pk>/discuss/", views.add_discussion, name="add_discussion"),
+
+    path("p/<int:pk>/hardware/", views.hardware, name="hardware"),
+    path("p/<int:pk>/hardware/change/", views.change_component, name="change_component"),
+
+    path("p/<int:pk>/bom/", views.bom, name="bom"),
+    path("p/<int:pk>/bom/seed/", views.seed_bom, name="seed_bom"),
+
+    path("p/<int:pk>/tasks/", views.tasks, name="tasks"),
+    path("p/<int:pk>/tasks/create/", views.create_task, name="create_task"),
+    path("p/<int:pk>/tasks/<int:task_id>/status/", views.update_task_status, name="update_task_status"),
+
+    path("p/<int:pk>/files/", views.files, name="files"),
+    path("p/<int:pk>/files/upload/", views.upload_file, name="upload_file"),
+
+    path("p/<int:pk>/decisions/", views.decisions, name="decisions"),
+    path("p/<int:pk>/decisions/add/", views.add_decision, name="add_decision"),
+
+    path("p/<int:pk>/assistant/", views.assistant, name="assistant"),
+    path("p/<int:pk>/assistant/ask/", views.assistant_ask, name="assistant_ask"),
+]

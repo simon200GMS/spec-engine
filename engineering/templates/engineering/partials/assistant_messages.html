@@ -1,0 +1,8 @@
+<div class="chat" id="chat">
+  {% for m in messages_list %}
+    <div class="msg {{ m.role }}">{{ m.content|linebreaksbr }}</div>
+  {% empty %}
+    <p class="meta">Ask the assistant a question about this project to get started.</p>
+  {% endfor %}
+</div>
+<script>var c=document.getElementById('chat'); if(c){c.scrollTop=c.scrollHeight;}</script>

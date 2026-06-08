@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+<div class="card" style="max-width:520px;">
+  <h1 style="margin-top:0;">{{ profile.display_name }}</h1>
+  <p><span class="role">{{ profile.get_role_display }}</span></p>
+  <ul class="plist">
+    <li><span class="meta">Username</span><span>{{ viewer.username }}</span></li>
+    <li><span class="meta">Email</span><span>{{ viewer.email|default:"—" }}</span></li>
+    <li><span class="meta">Title</span><span>{{ profile.title|default:"—" }}</span></li>
+  </ul>
+</div>
+{% endblock %}

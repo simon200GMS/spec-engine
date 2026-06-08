@@ -193,3 +193,96 @@ table.data tfoot td { font-weight:700; border-top: 2px solid var(--ink); }
   main { padding: 0; }
   .section { page-break-inside: avoid; }
 }
+
+/* ===================== Phase 2: Engineering Workspace ===================== */
+.nav-links { display:flex; align-items:center; gap:6px; }
+.nav-links a { padding:7px 12px; border-radius:7px; color:var(--muted); font-size:14px; font-weight:600; }
+.nav-links a:hover { background:#eef1f6; text-decoration:none; color:var(--ink); }
+.nav-links a.active { background:#e7f0ff; color:var(--brand-dark); }
+.user-chip { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+.user-chip .role { background:#eef1f6; color:var(--muted); padding:2px 8px; border-radius:999px; font-weight:600; }
+
+/* Auth */
+.auth-wrap { max-width:380px; margin:8vh auto 0; }
+.auth-card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:32px; }
+.auth-card h1 { font-size:22px; margin:0 0 4px; }
+
+/* Stat cards */
+.stat-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; }
+@media (max-width:760px){ .stat-grid { grid-template-columns:repeat(2,1fr); } }
+.stat { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px; box-shadow:var(--shadow); }
+.stat .v { font-size:26px; font-weight:700; }
+.stat .k { color:var(--muted); font-size:13px; }
+
+/* Toolbar / filters */
+.filters { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:18px; }
+.filters input[type=search], .filters select { padding:9px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+
+/* Project cards (dashboard) */
+.proj-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
+.proj { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px; display:flex; flex-direction:column; gap:10px; }
+.proj h3 { margin:0; font-size:16px; }
+.proj .idea { color:var(--muted); font-size:13.5px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.proj .foot { display:flex; justify-content:space-between; align-items:center; margin-top:auto; }
+
+.badge.pending { background:#eef1f6; color:#5b6472; }
+.badge.approved { background:#e6f6ef; color:#0f7a52; }
+.badge.rejected { background:#fdecea; color:#c0392b; }
+.badge.clarification { background:#fff4e5; color:#b54708; }
+
+/* Project sub-nav */
+.subnav { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin:6px 0 22px; }
+.subnav a { padding:9px 14px; font-size:14px; font-weight:600; color:var(--muted); border-bottom:2px solid transparent; }
+.subnav a:hover { color:var(--ink); text-decoration:none; }
+.subnav a.active { color:var(--brand-dark); border-bottom-color:var(--brand); }
+
+.proj-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.proj-head h1 { font-size:24px; margin:0 0 2px; }
+
+/* Two-column layouts */
+.split { display:grid; grid-template-columns:1fr 320px; gap:24px; align-items:start; }
+@media (max-width:900px){ .split { grid-template-columns:1fr; } }
+
+/* Comments */
+.comment { padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
+.comment:last-child { border-bottom:0; }
+.comment .who { font-weight:600; font-size:13px; }
+.comment .when { color:var(--muted); font-size:12px; }
+.comment-box { margin-top:8px; }
+
+/* Kanban */
+.kanban { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; align-items:start; }
+@media (max-width:1000px){ .kanban { grid-template-columns:repeat(2,1fr); } }
+.kcol { background:#eef1f5; border-radius:10px; padding:10px; min-height:80px; }
+.kcol h4 { margin:2px 4px 10px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.tcard { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; box-shadow:var(--shadow); }
+.tcard .t { font-weight:600; font-size:14px; }
+.tcard .meta { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; align-items:center; }
+.kind-chip { font-size:11px; font-weight:700; padding:2px 7px; border-radius:999px; background:#eef1f6; color:#5b6472; }
+.overdue { color:var(--danger); font-weight:700; font-size:12px; }
+.tcard select { font-size:12px; padding:3px 6px; border:1px solid var(--line); border-radius:6px; width:100%; margin-top:8px; }
+
+/* Hardware rows */
+.hw-row { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:12px; }
+.hw-row summary { cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-weight:600; list-style:none; }
+.hw-row summary::-webkit-details-marker { display:none; }
+.hw-cat { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+.hw-form { margin-top:14px; padding-top:14px; border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+.hw-form .full { grid-column:1 / -1; }
+
+/* Assistant chat */
+.chat { display:flex; flex-direction:column; gap:12px; max-height:54vh; overflow-y:auto; padding:4px; }
+.msg { padding:12px 14px; border-radius:12px; max-width:85%; font-size:14px; }
+.msg.user { align-self:flex-end; background:var(--brand); color:#fff; }
+.msg.assistant { align-self:flex-start; background:#eef1f5; color:var(--ink); }
+.msg.assistant em { color:var(--muted); }
+.suggest { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.suggest button { font-size:13px; padding:7px 12px; border-radius:999px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+.suggest button:hover { background:#eef1f6; }
+
+/* Source pills */
+.src { font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; }
+.src.owner { background:#e7f0ff; color:#1e44a8; }
+.src.engineer { background:#e6f6ef; color:#0f7a52; }
+.src.internal { background:#eef1f6; color:#5b6472; }
+.src.ai { background:#f3e8ff; color:#7c3aed; }

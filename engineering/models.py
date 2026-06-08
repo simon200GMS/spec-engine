@@ -1,0 +1,542 @@
+"""Engineering Workspace data model (Phase 2).
+
+This layer sits on top of the Phase 1 `specs.Product` / `specs.Specification`.
+A Product that has a generated specification becomes a *project* that engineers
+work on. Everything here references that Product as the project root.
+
+Groups of tables:
+- Assignment & review:   ProjectAssignment, SpecReview, SectionComment
+- Hardware & sourcing:   ComponentCategory(choices), Component, Supplier,
+                         ProjectComponent, BomLine
+- Execution:             EngineeringTask, TaskAttachment
+- History & talk:        DesignDecision, Discussion, ProjectFile
+- AI:                    AssistantThread, AssistantMessage
+"""
+
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+from specs.models import Product, SpecSection
+
+
+# ---------------------------------------------------------------------------
+# Shared choices
+# ---------------------------------------------------------------------------
+class ComponentCategory(models.TextChoices):
+    MCU = "mcu", "Microcontroller"
+    DISPLAY = "display", "Display"
+    BATTERY = "battery", "Battery"
+    SPEAKER = "speaker", "Speaker / Audio"
+    SENSOR = "sensor", "Sensor"
+    LED = "led", "LED / Lighting"
+    CHARGING = "charging", "Charging module"
+    WIRELESS = "wireless", "Wireless module"
+    MEMORY = "memory", "Memory / Storage"
+    ENCLOSURE = "enclosure", "Enclosure"
+    INPUT = "input", "Input / Controls"
+    OTHER = "other", "Other"
+
+
+# ---------------------------------------------------------------------------
+# Assignment & review
+# ---------------------------------------------------------------------------
+class ProjectAssignment(models.Model):
+    """Assigns an engineer (or manager) to a project (specs.Product)."""
+
+    class Role(models.TextChoices):
+        LEAD = "lead", "Lead engineer"
+        CONTRIBUTOR = "contributor", "Contributor"
+        REVIEWER = "reviewer", "Reviewer"
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="assignments"
+    )
+    engineer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="project_assignments",
+    )
+    role = models.CharField(
+        max_length=20, choices=Role.choices, default=Role.CONTRIBUTOR
+    )
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+
+    class Meta:
+        unique_together = ("project", "engineer")
+        ordering = ["-assigned_at"]
+
+    def __str__(self):
+        return f"{self.engineer} → {self.project} ({self.get_role_display()})"
+
+
+class SpecReview(models.Model):
+    """An engineer's verdict on the AI-generated specification for a project."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        CLARIFICATION = "clarification", "Clarification requested"
+
+    project = models.OneToOneField(
+        Product, on_delete=models.CASCADE, related_name="spec_review"
+    )
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="spec_reviews",
+    )
+    summary = models.TextField(
+        blank=True, help_text="Overall verdict / what needs clarifying."
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Review of {self.project}: {self.get_status_display()}"
+
+
+class SectionComment(models.Model):
+    """A comment attached to one section of the specification."""
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="section_comments"
+    )
+    section_key = models.CharField(
+        max_length=40,
+        choices=SpecSection.Key.choices,
+        help_text="Which narrative section this comment is about.",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"Comment on {self.get_section_key_display()}"
+
+
+# ---------------------------------------------------------------------------
+# Hardware catalog & sourcing
+# ---------------------------------------------------------------------------
+class Supplier(models.Model):
+    name = models.CharField(max_length=160, unique=True)
+    website = models.URLField(blank=True)
+    contact = models.CharField(max_length=200, blank=True)
+    country = models.CharField(max_length=80, blank=True)
+    notes = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Component(models.Model):
+    """A selectable part in the global hardware catalog.
+
+    Reused across projects so engineers can compare options for each category
+    (microcontroller, display, battery, etc.).
+    """
+
+    category = models.CharField(max_length=20, choices=ComponentCategory.choices)
+    name = models.CharField(max_length=160)
+    manufacturer = models.CharField(max_length=120, blank=True)
+    part_number = models.CharField(max_length=120, blank=True)
+    description = models.CharField(max_length=400, blank=True)
+
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Lightweight, queryable spec fields useful for comparison/AI reasoning.
+    power_draw_ma = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Typical active current draw in mA (for battery-life estimates).",
+    )
+    capacity_mah = models.PositiveIntegerField(
+        null=True, blank=True, help_text="For batteries: capacity in mAh."
+    )
+    voltage = models.CharField(max_length=40, blank=True)
+    attributes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Free-form spec key/values, e.g. {'resolution': '320x240'}.",
+    )
+    default_supplier = models.ForeignKey(
+        Supplier,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="components",
+    )
+    datasheet_url = models.URLField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["category", "name"]
+
+    def __str__(self):
+        mfr = f" {self.manufacturer}" if self.manufacturer else ""
+        return f"{self.name}{mfr}"
+
+
+class ProjectComponent(models.Model):
+    """The component currently selected for a given category on a project.
+
+    One active selection per (project, category). Changing it should be recorded
+    as a DesignDecision.
+    """
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="components"
+    )
+    category = models.CharField(max_length=20, choices=ComponentCategory.choices)
+    component = models.ForeignKey(
+        Component,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="selections",
+    )
+    # Snapshot/override fields so a selection survives catalog edits and allows
+    # ad-hoc parts not yet in the catalog.
+    name_override = models.CharField(max_length=160, blank=True)
+    quantity = models.PositiveIntegerField(default=1)
+    unit_cost_override = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    supplier = models.ForeignKey(
+        Supplier, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    notes = models.CharField(max_length=300, blank=True)
+    selected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("project", "category")
+        ordering = ["category"]
+
+    def __str__(self):
+        return f"{self.get_category_display()}: {self.display_name}"
+
+    @property
+    def display_name(self):
+        if self.name_override:
+            return self.name_override
+        return str(self.component) if self.component else "(not selected)"
+
+    @property
+    def unit_cost(self) -> Decimal:
+        if self.unit_cost_override is not None:
+            return self.unit_cost_override
+        return self.component.unit_cost if self.component else Decimal("0")
+
+    @property
+    def line_total(self) -> Decimal:
+        return (Decimal(self.quantity) * self.unit_cost).quantize(Decimal("0.01"))
+
+
+class BomLine(models.Model):
+    """A line in the engineering Bill of Materials for a project.
+
+    Seeded from the Phase 1 spec BOM, then refined: real suppliers, costs, and
+    links to catalog components.
+    """
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="bom_lines"
+    )
+    order = models.PositiveIntegerField(default=0)
+    reference = models.CharField(
+        max_length=80, blank=True, help_text="Designator/ref, e.g. U1, BT1."
+    )
+    component = models.ForeignKey(
+        Component,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="bom_lines",
+    )
+    name = models.CharField(max_length=160)
+    category = models.CharField(
+        max_length=20,
+        choices=ComponentCategory.choices,
+        default=ComponentCategory.OTHER,
+    )
+    description = models.CharField(max_length=300, blank=True)
+    quantity = models.PositiveIntegerField(default=1)
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    supplier = models.ForeignKey(
+        Supplier, null=True, blank=True, on_delete=models.SET_NULL, related_name="bom_lines"
+    )
+    notes = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def line_total(self) -> Decimal:
+        return (Decimal(self.quantity) * self.unit_cost).quantize(Decimal("0.01"))
+
+
+# ---------------------------------------------------------------------------
+# Execution: tasks
+# ---------------------------------------------------------------------------
+class EngineeringTask(models.Model):
+    class Kind(models.TextChoices):
+        PCB = "pcb", "PCB Design"
+        FIRMWARE = "firmware", "Firmware Development"
+        MECHANICAL = "mechanical", "Mechanical Design"
+        COMPLIANCE = "compliance", "Compliance Review"
+        PROTOTYPE = "prototype", "Prototype Testing"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        TODO = "todo", "To do"
+        IN_PROGRESS = "in_progress", "In progress"
+        BLOCKED = "blocked", "Blocked"
+        REVIEW = "review", "In review"
+        DONE = "done", "Done"
+
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        MEDIUM = "medium", "Medium"
+        HIGH = "high", "High"
+        CRITICAL = "critical", "Critical"
+
+    project = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="tasks")
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.OTHER)
+    title = models.CharField(max_length=200)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.TODO)
+    priority = models.CharField(
+        max_length=20, choices=Priority.choices, default=Priority.MEDIUM
+    )
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="assigned_tasks",
+    )
+    due_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    # Priority ordering helper (critical first).
+    _PRIORITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+    class Meta:
+        ordering = ["due_date", "-created_at"]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def is_done(self):
+        return self.status == self.Status.DONE
+
+    @property
+    def is_overdue(self):
+        return bool(
+            self.due_date and not self.is_done and self.due_date < timezone.localdate()
+        )
+
+
+def task_attachment_path(instance, filename):
+    return f"projects/{instance.task.project_id}/tasks/{instance.task_id}/{filename}"
+
+
+class TaskAttachment(models.Model):
+    task = models.ForeignKey(
+        EngineeringTask, on_delete=models.CASCADE, related_name="attachments"
+    )
+    file = models.FileField(upload_to=task_attachment_path)
+    label = models.CharField(max_length=160, blank=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.label or self.file.name
+
+
+# ---------------------------------------------------------------------------
+# History & collaboration
+# ---------------------------------------------------------------------------
+class DesignDecision(models.Model):
+    """An audited engineering change (e.g. swapping a component).
+
+    Captures original vs. new, the reason, who and when — the project's change log.
+    """
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="decisions"
+    )
+    category = models.CharField(
+        max_length=20,
+        choices=ComponentCategory.choices,
+        blank=True,
+        help_text="Hardware category affected, if applicable.",
+    )
+    title = models.CharField(max_length=200)
+    original_value = models.CharField(max_length=300, blank=True)
+    new_value = models.CharField(max_length=300, blank=True)
+    reason = models.TextField()
+    engineer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="decisions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class Discussion(models.Model):
+    """A collaboration message on a project, from owners, engineers, or the AI."""
+
+    class Source(models.TextChoices):
+        OWNER = "owner", "Product Owner"
+        ENGINEER = "engineer", "Engineer"
+        INTERNAL = "internal", "Internal note"
+        AI = "ai", "AI suggestion"
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="discussions"
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    source = models.CharField(
+        max_length=20, choices=Source.choices, default=Source.ENGINEER
+    )
+    body = models.TextField()
+    internal_only = models.BooleanField(
+        default=False, help_text="Hidden from the product owner if True."
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.get_source_display()} on {self.project}"
+
+
+def project_file_path(instance, filename):
+    return f"projects/{instance.project_id}/files/{instance.kind}/{filename}"
+
+
+class ProjectFile(models.Model):
+    class Kind(models.TextChoices):
+        SCHEMATIC = "schematic", "Schematic"
+        PCB = "pcb", "PCB file"
+        CAD = "cad", "CAD file"
+        FIRMWARE = "firmware", "Firmware"
+        DATASHEET = "datasheet", "Datasheet"
+        PHOTO = "photo", "Prototype photo"
+        OTHER = "other", "Other"
+
+    project = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="files")
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.OTHER)
+    file = models.FileField(upload_to=project_file_path)
+    title = models.CharField(max_length=200, blank=True)
+    description = models.CharField(max_length=300, blank=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return self.title or self.file.name
+
+    @property
+    def is_image(self):
+        return self.kind == self.Kind.PHOTO or self.file.name.lower().endswith(
+            (".png", ".jpg", ".jpeg", ".gif", ".webp")
+        )
+
+
+# ---------------------------------------------------------------------------
+# AI Engineering Assistant
+# ---------------------------------------------------------------------------
+class AssistantThread(models.Model):
+    """A conversation between an engineer and the AI assistant about a project."""
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="assistant_threads"
+    )
+    started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    title = models.CharField(max_length=200, default="Engineering assistant")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.title} — {self.project}"
+
+
+class AssistantMessage(models.Model):
+    class Role(models.TextChoices):
+        USER = "user", "Engineer"
+        ASSISTANT = "assistant", "Assistant"
+
+    thread = models.ForeignKey(
+        AssistantThread, on_delete=models.CASCADE, related_name="messages"
+    )
+    role = models.CharField(max_length=20, choices=Role.choices)
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.get_role_display()}: {self.content[:40]}"

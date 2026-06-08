@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Engineering Workspace{% endblock %}
+
+{% block content %}
+<h1 style="margin-top:0;">Engineering Dashboard</h1>
+<p class="lead">Projects with an approved specification, ready for engineering.</p>
+
+<div class="stat-grid">
+  <div class="stat"><div class="v">{{ stats.total }}</div><div class="k">Assigned projects</div></div>
+  <div class="stat"><div class="v">{{ stats.needs_review }}</div><div class="k">Awaiting review</div></div>
+  <div class="stat"><div class="v">{{ stats.my_tasks }}</div><div class="k">My open tasks</div></div>
+  <div class="stat"><div class="v">{{ rows|length }}</div><div class="k">Shown</div></div>
+</div>
+
+<form method="get" class="filters">
+  <input type="search" name="q" value="{{ query }}" placeholder="Search projects…">
+  <select name="status" onchange="this.form.submit()">
+    <option value="">All review states</option>
+    {% for val, label in review_statuses %}
+      <option value="review:{{ val }}" {% if status == "review:"|add:val %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn secondary" type="submit">Filter</button>
+  {% if query or status %}<a class="btn ghost" href="{% url 'engineering:dashboard' %}">Clear</a>{% endif %}
+</form>
+
+{% if rows %}
+  <div class="proj-grid">
+    {% for r in rows %}
+      <div class="proj">
+        <div class="proj-head" style="gap:8px;">
+          <h3><a href="{% url 'engineering:review' r.project.pk %}">{{ r.project.title|default:r.project }}</a></h3>
+          <span class="badge {{ r.review_status }}">{{ r.review_display }}</span>
+        </div>
+        <div class="idea">{{ r.project.idea }}</div>
+        <div class="progress-wrap">
+          <div class="progress"><span style="width:{{ r.pct }}%"></span></div>
+          <span class="meta">{{ r.task_done }}/{{ r.task_total }} tasks</span>
+        </div>
+        <div class="foot">
+          <span class="meta">Created {{ r.project.created_at|date:"M j, Y" }}</span>
+          <a class="btn secondary" href="{% url 'engineering:review' r.project.pk %}">Open</a>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card"><p class="empty">No projects yet. Projects appear here once a product
+    specification has been generated in the <a href="{% url 'specs:home' %}">spec engine</a>.</p></div>
+{% endif %}
+{% endblock %}

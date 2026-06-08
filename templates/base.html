@@ -1,0 +1,48 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Engineering Workspace{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
+</head>
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  <header class="topbar">
+    <div class="container">
+      <a class="brand" href="{% url 'engineering:dashboard' %}">
+        <span class="logo"></span>
+        <span>SpecForge <small>Engineering Workspace</small></span>
+      </a>
+      <nav class="nav-links">
+        <a href="{% url 'engineering:dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Dashboard</a>
+        <a href="{% url 'specs:home' %}">New product</a>
+        {% if profile.is_admin %}<a href="/admin/">Admin</a>{% endif %}
+        {% if user.is_authenticated %}
+          <span class="user-chip">
+            <span>{{ profile.display_name }}</span>
+            <span class="role">{{ profile.get_role_display }}</span>
+          </span>
+          <form method="post" action="{% url 'accounts:logout' %}" style="display:inline;">
+            {% csrf_token %}<button class="btn ghost" type="submit">Log out</button>
+          </form>
+        {% else %}
+          <a href="{% url 'accounts:login' %}" class="btn secondary">Log in</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="container">
+      {% if messages %}
+        <ul class="messages">
+          {% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</body>
+</html>

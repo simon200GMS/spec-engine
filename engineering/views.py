@@ -1,0 +1,428 @@
+"""Engineering Workspace UI (HTMX + Django templates)."""
+
+from __future__ import annotations
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from accounts.permissions import get_profile, role_required
+from specs.models import SpecSection
+
+from . import ai, services
+from .forms import (
+    AssignmentForm,
+    ComponentChangeForm,
+    DecisionForm,
+    DiscussionForm,
+    ProjectFileForm,
+    ReviewForm,
+    TaskForm,
+)
+from .models import ComponentCategory, EngineeringTask, SectionComment, SpecReview
+
+WORKSPACE = ("can_engineer", "is_owner", "is_admin")
+
+
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def dashboard(request):
+    projects = services.visible_projects(request.user)
+
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    if query:
+        projects = projects.filter(Q(title__icontains=query) | Q(idea__icontains=query))
+    if status.startswith("review:"):
+        projects = projects.filter(spec_review__status=status.split(":", 1)[1])
+    elif status:
+        projects = projects.filter(status=status)
+
+    projects = projects.select_related("specification", "spec_review").annotate(
+        task_total=Count("tasks", distinct=True),
+        task_done=Count("tasks", filter=Q(tasks__status="done"), distinct=True),
+    )
+
+    rows = []
+    for p in projects:
+        pct = round(p.task_done / p.task_total * 100) if p.task_total else 0
+        review = getattr(p, "spec_review", None)
+        rows.append({
+            "project": p,
+            "pct": pct,
+            "task_total": p.task_total,
+            "task_done": p.task_done,
+            "review_status": review.status if review else "pending",
+            "review_display": review.get_status_display() if review else "Pending review",
+        })
+
+    all_projects = services.visible_projects(request.user)
+    stats = {
+        "total": all_projects.count(),
+        "needs_review": all_projects.filter(
+            Q(spec_review__isnull=True) | Q(spec_review__status="pending")
+        ).distinct().count(),
+        "my_tasks": EngineeringTask.objects.filter(assignee=request.user)
+        .exclude(status="done").count(),
+    }
+
+    context = {
+        "rows": rows,
+        "query": query,
+        "status": status,
+        "stats": stats,
+        "review_statuses": SpecReview.Status.choices,
+    }
+    return render(request, "engineering/dashboard.html", context)
+
+
+# ---------------------------------------------------------------------------
+# Shared project context
+# ---------------------------------------------------------------------------
+def _project_ctx(request, pk, active):
+    project = services.get_project_or_404(request.user, pk)
+    return project, {
+        "project": project,
+        "active": active,
+        "can_edit": services.can_edit(request.user, project),
+        "progress": services.project_progress(project),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Product Review page
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def review(request, pk):
+    project, ctx = _project_ctx(request, pk, "review")
+    spec = getattr(project, "specification", None)
+
+    comments_by_key = {}
+    for c in project.section_comments.select_related("author"):
+        comments_by_key.setdefault(c.section_key, []).append(c)
+
+    sections = []
+    if spec:
+        section_map = {s.key: s for s in spec.sections.all()}
+        for key, label in SpecSection.Key.choices:
+            if key in section_map:
+                sections.append({
+                    "key": key,
+                    "label": label,
+                    "section": section_map[key],
+                    "comments": comments_by_key.get(key, []),
+                })
+
+    ctx.update({
+        "spec": spec,
+        "sections": sections,
+        "review": services.get_or_create_review(project),
+        "review_form": ReviewForm(instance=getattr(project, "spec_review", None)),
+        "features": spec.features.all() if spec else [],
+        "discussions": project.discussions.select_related("author"),
+        "discussion_form": DiscussionForm(),
+        "task_form": TaskForm(),
+        "assignment_form": AssignmentForm(),
+        "assignments": project.assignments.select_related("engineer"),
+    })
+    return render(request, "engineering/review.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def save_review(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    form = ReviewForm(request.POST, instance=services.get_or_create_review(project))
+    if form.is_valid():
+        rev = form.save(commit=False)
+        rev.reviewer = request.user
+        rev.decided_at = timezone.now()
+        rev.save()
+        messages.success(request, f"Specification {rev.get_status_display().lower()}.")
+    return redirect("engineering:review", pk=pk)
+
+
+@require_POST
+@role_required(*WORKSPACE)
+def add_section_comment(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    key = request.POST.get("section_key", "")
+    body = request.POST.get("body", "").strip()
+    if body and key:
+        SectionComment.objects.create(
+            project=project, section_key=key, author=request.user, body=body
+        )
+    comments = project.section_comments.filter(section_key=key).select_related("author")
+    return render(
+        request,
+        "engineering/partials/section_comments.html",
+        {"key": key, "comments": comments, "project": project},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Hardware design
+# ---------------------------------------------------------------------------
+HARDWARE_CATEGORIES = [
+    ComponentCategory.MCU, ComponentCategory.DISPLAY, ComponentCategory.BATTERY,
+    ComponentCategory.SPEAKER, ComponentCategory.SENSOR, ComponentCategory.LED,
+    ComponentCategory.CHARGING, ComponentCategory.WIRELESS, ComponentCategory.MEMORY,
+    ComponentCategory.INPUT, ComponentCategory.ENCLOSURE,
+]
+
+
+@role_required(*WORKSPACE)
+def hardware(request, pk):
+    project, ctx = _project_ctx(request, pk, "hardware")
+    selections = {
+        c.category: c
+        for c in project.components.select_related("component", "supplier")
+    }
+    rows = []
+    for cat in HARDWARE_CATEGORIES:
+        sel = selections.get(cat)
+        rows.append({
+            "category": cat,
+            "label": ComponentCategory(cat).label,
+            "selection": sel,
+            "form": ComponentChangeForm(
+                category=cat,
+                initial={"quantity": sel.quantity} if sel else {"quantity": 1},
+            ),
+        })
+    ctx.update({"rows": rows})
+    return render(request, "engineering/hardware.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def change_component(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    category = request.POST.get("category")
+    form = ComponentChangeForm(request.POST, category=category)
+    if form.is_valid():
+        cd = form.cleaned_data
+        services.change_component(
+            project, category,
+            component=cd["component"],
+            name_override=cd["name_override"],
+            quantity=cd["quantity"],
+            unit_cost_override=cd["unit_cost_override"],
+            supplier=cd["supplier"],
+            reason=cd["reason"],
+            user=request.user,
+        )
+        messages.success(request, f"{ComponentCategory(category).label} updated.")
+    else:
+        messages.error(request, "Could not update component — check the form.")
+    return redirect("engineering:hardware", pk=pk)
+
+
+# ---------------------------------------------------------------------------
+# BOM management
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def bom(request, pk):
+    project, ctx = _project_ctx(request, pk, "bom")
+    ctx.update({
+        "lines": project.bom_lines.select_related("supplier", "component"),
+        "summary": services.project_cost_summary(project),
+        "spec": getattr(project, "specification", None),
+    })
+    return render(request, "engineering/bom.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def seed_bom(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    n = services.seed_bom_from_spec(project, force=request.POST.get("force") == "1")
+    messages.success(request, f"Imported {n} BOM lines from the specification.")
+    return redirect("engineering:bom", pk=pk)
+
+
+# ---------------------------------------------------------------------------
+# Tasks
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def tasks(request, pk):
+    project, ctx = _project_ctx(request, pk, "tasks")
+    by_status = {s: [] for s, _ in EngineeringTask.Status.choices}
+    for t in project.tasks.select_related("assignee"):
+        by_status.setdefault(t.status, []).append(t)
+    columns = [
+        {"status": s, "label": label, "tasks": by_status.get(s, [])}
+        for s, label in EngineeringTask.Status.choices
+    ]
+    ctx.update({"columns": columns, "task_form": TaskForm()})
+    return render(request, "engineering/tasks.html", ctx)
+
+
+@require_POST
+@role_required(*WORKSPACE)
+def create_task(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    form = TaskForm(request.POST)
+    if form.is_valid():
+        task = form.save(commit=False)
+        task.project = project
+        task.created_by = request.user
+        task.save()
+        messages.success(request, "Task created.")
+    else:
+        messages.error(request, "Could not create task — check required fields.")
+    return redirect("engineering:tasks", pk=pk)
+
+
+@require_POST
+@role_required(*WORKSPACE)
+def update_task_status(request, pk, task_id):
+    project = services.get_project_or_404(request.user, pk)
+    task = get_object_or_404(EngineeringTask, pk=task_id, project=project)
+    new_status = request.POST.get("status")
+    if new_status in dict(EngineeringTask.Status.choices):
+        task.status = new_status
+        task.save(update_fields=["status", "updated_at"])
+    return render(request, "engineering/partials/task_card.html", {"t": task, "project": project})
+
+
+# ---------------------------------------------------------------------------
+# Files
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def files(request, pk):
+    project, ctx = _project_ctx(request, pk, "files")
+    ctx.update({
+        "file_form": ProjectFileForm(),
+        "files": project.files.select_related("uploaded_by"),
+    })
+    return render(request, "engineering/files.html", ctx)
+
+
+@require_POST
+@role_required(*WORKSPACE)
+def upload_file(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    form = ProjectFileForm(request.POST, request.FILES)
+    if form.is_valid():
+        f = form.save(commit=False)
+        f.project = project
+        f.uploaded_by = request.user
+        f.save()
+        messages.success(request, "File uploaded.")
+    else:
+        messages.error(request, "Upload failed — check the file and try again.")
+    return redirect("engineering:files", pk=pk)
+
+
+# ---------------------------------------------------------------------------
+# Design decisions
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def decisions(request, pk):
+    project, ctx = _project_ctx(request, pk, "decisions")
+    ctx.update({
+        "decisions": project.decisions.select_related("engineer"),
+        "decision_form": DecisionForm(),
+    })
+    return render(request, "engineering/decisions.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def add_decision(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    form = DecisionForm(request.POST)
+    if form.is_valid():
+        d = form.save(commit=False)
+        d.project = project
+        d.engineer = request.user
+        d.save()
+        messages.success(request, "Design decision logged.")
+    return redirect("engineering:decisions", pk=pk)
+
+
+# ---------------------------------------------------------------------------
+# Collaboration (discussions)
+# ---------------------------------------------------------------------------
+@require_POST
+@role_required(*WORKSPACE)
+def add_discussion(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    body = request.POST.get("body", "").strip()
+    if body:
+        profile = get_profile(request.user)
+        source = request.POST.get("source") or (
+            "owner" if profile and profile.is_owner else "engineer"
+        )
+        project.discussions.create(
+            author=request.user,
+            source=source,
+            body=body,
+            internal_only=request.POST.get("internal_only") == "on",
+        )
+    return render(
+        request,
+        "engineering/partials/discussion_list.html",
+        {"discussions": project.discussions.select_related("author"), "project": project},
+    )
+
+
+# ---------------------------------------------------------------------------
+# AI assistant
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def assistant(request, pk):
+    project, ctx = _project_ctx(request, pk, "assistant")
+    thread = project.assistant_threads.first()
+    ctx.update({
+        "messages_list": thread.messages.all() if thread else [],
+        "suggestions": ai.SUGGESTED_PROMPTS,
+    })
+    return render(request, "engineering/assistant.html", ctx)
+
+
+@require_POST
+@role_required(*WORKSPACE)
+def assistant_ask(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    question = request.POST.get("question", "").strip()
+    if question:
+        ai.ask(project, question, request.user)
+    thread = project.assistant_threads.first()
+    return render(
+        request,
+        "engineering/partials/assistant_messages.html",
+        {"messages_list": thread.messages.all() if thread else [], "project": project},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Assignment (managers)
+# ---------------------------------------------------------------------------
+@require_POST
+@role_required("can_manage", "is_admin")
+def assign_engineer(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    form = AssignmentForm(request.POST)
+    if form.is_valid():
+        a = form.save(commit=False)
+        a.project = project
+        a.assigned_by = request.user
+        try:
+            a.save()
+            messages.success(request, f"Assigned {a.engineer} to this project.")
+        except Exception:
+            messages.error(request, "That engineer is already assigned.")
+    return redirect("engineering:review", pk=pk)

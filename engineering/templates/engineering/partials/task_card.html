@@ -1,0 +1,16 @@
+<div class="tcard" id="task-{{ t.pk }}">
+  <div class="t">{{ t.title }}</div>
+  <div class="meta">
+    <span class="kind-chip">{{ t.get_kind_display }}</span>
+    <span class="prio {{ t.priority }}">{{ t.get_priority_display }}</span>
+    {% if t.assignee %}<span class="meta">@{{ t.assignee.get_username }}</span>{% endif %}
+    {% if t.is_overdue %}<span class="overdue">⚠ {{ t.due_date|date:"M j" }}</span>
+    {% elif t.due_date %}<span class="meta">{{ t.due_date|date:"M j" }}</span>{% endif %}
+  </div>
+  <select hx-post="{% url 'engineering:update_task_status' t.project_id t.pk %}"
+          hx-target="#task-{{ t.pk }}" hx-swap="outerHTML" name="status">
+    {% for val, label in t.Status.choices %}
+      <option value="{{ val }}" {% if t.status == val %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>

@@ -23,7 +23,10 @@ def home(request):
     if request.method == "POST":
         form = ProductIdeaForm(request.POST)
         if form.is_valid():
-            product = form.save()
+            product = form.save(commit=False)
+            if request.user.is_authenticated:
+                product.owner = request.user
+            product.save()
             try:
                 generate_clarifying_questions(product)
             except LLMError as exc:
