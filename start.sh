@@ -5,6 +5,9 @@ echo "===== STARTUP ====="
 echo "DATABASE_URL set: $([ -n "$DATABASE_URL" ] && echo YES || echo NO)"
 echo "LLM_PROVIDER: ${LLM_PROVIDER:-mock}"
 
+echo "Collecting static files..."
+python manage.py collectstatic --noinput
+
 echo "Running migrations..."
 python manage.py migrate --noinput
 
