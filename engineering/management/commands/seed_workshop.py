@@ -96,6 +96,8 @@ class Command(BaseCommand):
             ("erica", "Erica (Engineer)", Profile.Role.ENGINEER),
             ("raj", "Raj (Engineer)", Profile.Role.ENGINEER),
             ("owner", "Product Owner", Profile.Role.OWNER),
+            ("factory", "Factory (Manufacturer)", Profile.Role.MANUFACTURER),
+            ("supplier", "Supplier Rep", Profile.Role.SUPPLIER),
         ]
         users = {}
         for username, full, role in demo_users:
@@ -107,6 +109,21 @@ class Command(BaseCommand):
                 u.save()
             Profile.objects.update_or_create(user=u, defaults={"role": role})
             users[username] = u
+
+        # Attach the vendor demo users to vendor orgs (created by bootstrap_pipeline).
+        from accounts.models import Organization, OrganizationMembership
+        mfg = Organization.objects.filter(kind=Organization.Kind.MANUFACTURER).first()
+        sup = Organization.objects.filter(kind=Organization.Kind.SUPPLIER).first()
+        if mfg:
+            OrganizationMembership.objects.get_or_create(
+                organization=mfg, user=users["factory"],
+                defaults={"org_role": OrganizationMembership.OrgRole.ORG_ADMIN, "is_default": True},
+            )
+        if sup:
+            OrganizationMembership.objects.get_or_create(
+                organization=sup, user=users["supplier"],
+                defaults={"org_role": OrganizationMembership.OrgRole.ORG_ADMIN, "is_default": True},
+            )
 
         engineers = [users["erica"], users["raj"]]
         assigned = 0

@@ -64,10 +64,18 @@ class Command(BaseCommand):
                 key=key, defaults={"display_name": name, "kind": kind}
             )
 
-        # 3) Platform org
+        # 3) Platform org + a couple of vetted vendor orgs (so RFQ invites have options)
         platform, _ = Organization.objects.get_or_create(
             name="SpecForge Platform",
             defaults={"kind": Organization.Kind.PLATFORM},
+        )
+        Organization.objects.get_or_create(
+            name="Shenzhen Precision Mfg",
+            defaults={"kind": Organization.Kind.MANUFACTURER, "country": "China"},
+        )
+        Organization.objects.get_or_create(
+            name="Global Components Supply",
+            defaults={"kind": Organization.Kind.SUPPLIER, "country": "USA"},
         )
 
         # 4) Projects + participants for every spec'd product

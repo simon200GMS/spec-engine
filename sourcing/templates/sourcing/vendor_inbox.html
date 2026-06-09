@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load spec_extras %}
+{% block title %}Vendor Inbox{% endblock %}
+
+{% block content %}
+<h1 style="margin-top:0;">Vendor Inbox</h1>
+<p class="lead">RFQs your organization{{ vendor_orgs|pluralize }}
+  ({% for o in vendor_orgs %}{{ o.name }}{% if not forloop.last %}, {% endif %}{% empty %}none{% endfor %})
+  has been invited to quote.</p>
+
+{% if rfqs %}
+  <table class="data">
+    <thead><tr><th>RFQ</th><th>Project</th><th class="num">Lines</th><th>Due</th><th></th></tr></thead>
+    <tbody>
+      {% for r in rfqs %}
+        <tr>
+          <td><strong>{{ r.title }}</strong></td>
+          <td>{{ r.project.title|default:r.project }}</td>
+          <td class="num">{{ r.line_count }}</td>
+          <td class="meta">{{ r.due_date|default:"—" }}</td>
+          <td><a class="btn sm" href="{% url 'sourcing:quote_edit' r.id %}">Quote ▸</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <div class="card"><p class="empty">No open RFQs for your organization right now.</p></div>
+{% endif %}
+{% endblock %}

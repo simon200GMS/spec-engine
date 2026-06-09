@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "specs",
     "engineering",
     "pipeline",
+    "sourcing",
 ]
 
 MIDDLEWARE = [

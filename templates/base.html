@@ -16,8 +16,12 @@
         <span>SpecForge <small>Engineering Workspace</small></span>
       </a>
       <nav class="nav-links">
-        <a href="{% url 'engineering:dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Dashboard</a>
-        <a href="{% url 'specs:home' %}">New product</a>
+        {% if profile.is_supplier or profile.is_manufacturer %}
+          <a href="{% url 'sourcing:vendor_inbox' %}">Vendor inbox</a>
+        {% else %}
+          <a href="{% url 'engineering:dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Dashboard</a>
+          <a href="{% url 'specs:home' %}">New product</a>
+        {% endif %}
         {% if profile.is_admin %}<a href="/admin/">Admin</a>{% endif %}
         {% if user.is_authenticated %}
           <a href="{% url 'pipeline:notifications' %}" title="Notifications">

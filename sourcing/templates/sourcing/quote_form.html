@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load spec_extras %}
+{% block title %}Quote · {{ rfq.title }}{% endblock %}
+
+{% block content %}
+<p><a href="{% url 'sourcing:vendor_inbox' %}">&larr; Vendor inbox</a></p>
+<h1 style="margin-top:0;">Quote: {{ rfq.title }}</h1>
+<p class="lead">Quoting as <strong>{{ org }}</strong> · target volume {{ rfq.target_volume }} units.
+  {% if rfq.notes %}<br>{{ rfq.notes }}{% endif %}</p>
+
+<form method="post" action="{% url 'sourcing:quote_edit' rfq.id %}">
+  {% csrf_token %}
+  <table class="data">
+    <thead><tr><th>Item</th><th class="num">Qty</th><th>Unit cost</th><th>MOQ</th><th>Lead (days)</th></tr></thead>
+    <tbody>
+      {% for line in quote.lines.all %}
+        <tr>
+          <td>{{ line.rfq_line.description }}</td>
+          <td class="num">{{ line.rfq_line.quantity }}</td>
+          <td><input class="field sm" type="number" step="0.01" name="cost_{{ line.id }}" value="{{ line.unit_cost }}"></td>
+          <td><input class="field sm" type="number" name="moq_{{ line.id }}" value="{{ line.moq }}"></td>
+          <td><input class="field sm" type="number" name="lead_{{ line.id }}" value="{{ line.lead_time_days }}"></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="2">Current unit total</td><td colspan="3"><strong>{{ quote.total_unit_cost|money }}</strong></td></tr></tfoot>
+  </table>
+
+  <div class="split" style="margin-top:16px;">
+    <div class="form-row">
+      <label>Overall lead time (days)</label>
+      <input class="field" type="number" name="lead_time_days" value="{{ quote.lead_time_days }}">
+    </div>
+    <div class="form-row">
+      <label>Notes</label>
+      <textarea class="field" name="notes" rows="2">{{ quote.notes }}</textarea>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button class="btn secondary" type="submit" name="action" value="save">Save draft</button>
+    <button class="btn" type="submit" name="action" value="submit">Submit quote</button>
+    {% if quote.status == 'submitted' %}<span class="badge approved">Submitted</span>{% endif %}
+  </div>
+</form>
+{% endblock %}

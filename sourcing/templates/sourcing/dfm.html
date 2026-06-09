@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · DFM{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Design-for-Manufacturing Review</h2>
+    <p class="lead">Manufacturer feedback on the design — caught before tooling, in
+      parallel with engineering.</p>
+
+    {% for review in reviews %}
+      <div class="card">
+        <div class="proj-head">
+          <h3 style="margin:0;">{{ review.manufacturer_org|default:"Manufacturer" }}</h3>
+          <span class="badge stage-{{ review.status }}">{{ review.get_status_display }}</span>
+        </div>
+        <p class="meta">{{ review.open_findings }} open finding{{ review.open_findings|pluralize }} ·
+          requested {{ review.created_at|date:"M j" }}</p>
+
+        {% for f in review.findings.all %}
+          <div class="comment">
+            <span class="prio {% if f.severity == 'blocker' or f.severity == 'major' %}must{% elif f.severity == 'minor' %}should{% else %}could{% endif %}">{{ f.get_severity_display }}</span>
+            <span class="badge stage-{{ f.status }}">{{ f.get_status_display }}</span>
+            <div>{{ f.description }}</div>
+            {% if f.recommendation %}<div class="meta">↳ {{ f.recommendation }}</div>{% endif %}
+            {% if can_request and f.status == 'open' %}
+              <form method="post" action="{% url 'sourcing:dfm_resolve_finding' project.pk f.id %}" style="margin-top:6px;">
+                {% csrf_token %}
+                <button class="btn sm secondary" name="status" value="addressed">Mark addressed</button>
+                <button class="btn sm secondary" name="status" value="waived">Waive</button>
+              </form>
+            {% endif %}
+          </div>
+        {% empty %}<p class="meta">No findings logged.</p>{% endfor %}
+
+        {% if is_vendor or can_request %}
+          <details style="margin-top:12px;">
+            <summary class="btn secondary sm" style="display:inline-block;">+ Add finding</summary>
+            <form method="post" action="{% url 'sourcing:dfm_add_finding' project.pk review.id %}" style="margin-top:10px;">
+              {% csrf_token %}
+              <div class="form-row">
+                <select name="severity" class="field">
+                  {% for v, label in severities %}<option value="{{ v }}">{{ label }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="form-row"><input class="field" name="category" placeholder="Category (e.g. tooling, tolerances)"></div>
+              <div class="form-row"><textarea class="field" name="description" rows="2" placeholder="What's the manufacturability issue?" required></textarea></div>
+              <div class="form-row"><textarea class="field" name="recommendation" rows="2" placeholder="Recommendation (optional)"></textarea></div>
+              <button class="btn" type="submit">Add finding</button>
+            </form>
+          </details>
+        {% endif %}
+      </div>
+    {% empty %}
+      <div class="card"><p class="empty">No DFM reviews yet.</p></div>
+    {% endfor %}
+  </div>
+
+  <div>
+    {% if can_request %}
+    <div class="card">
+      <h3>Request DFM review</h3>
+      <form method="post" action="{% url 'sourcing:dfm_request' project.pk %}">
+        {% csrf_token %}
+        <div class="form-row">
+          <label>Manufacturer</label>
+          <select name="manufacturer" class="field">
+            {% for m in manufacturers %}<option value="{{ m.id }}">{{ m.name }}</option>{% empty %}<option value="">(none seeded)</option>{% endfor %}
+          </select>
+        </div>
+        <button class="btn" type="submit">Request review</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -289,6 +289,11 @@ class Verb(models.TextChoices):
     COMMENT_ADDED = "comment.added", "Comment added"
     FILE_UPLOADED = "file.uploaded", "File uploaded"
     REVIEW_DECIDED = "review.decided", "Review decided"
+    RFQ_SENT = "rfq.sent", "RFQ sent"
+    QUOTE_RECEIVED = "quote.received", "Quote received"
+    AWARD_MADE = "award.made", "Award made"
+    DFM_REQUESTED = "dfm.requested", "DFM review requested"
+    DFM_FINDING = "dfm.finding", "DFM finding raised"
 
 
 class Event(models.Model):

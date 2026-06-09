@@ -10,6 +10,7 @@ urlpatterns = [
     path("accounts/", include("accounts.urls")),
     path("workspace/", include("engineering.urls")),
     path("workspace/", include("pipeline.urls")),
+    path("workspace/", include("sourcing.urls")),
     path("api/", include("engineering.api_urls")),
     path("api-auth/", include("rest_framework.urls")),
     path("", include("specs.urls")),

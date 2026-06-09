@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Sourcing{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="proj-head">
+  <div>
+    <h2>Sourcing — RFQs</h2>
+    <p class="lead">Send the BOM to vetted suppliers/manufacturers, compare quotes,
+      and award. Awarding writes the winning costs back to the BOM and advances the
+      Supplier Selection stage.</p>
+  </div>
+  {% if can_edit %}
+  <form method="post" action="{% url 'sourcing:rfq_create' project.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="title" value="RFQ — {{ project.title|default:project }}">
+    <button class="btn" type="submit" {% if not has_bom %}disabled title="Add BOM lines first"{% endif %}>
+      + New RFQ from BOM
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+{% if not has_bom %}
+  <div class="messages"><li class="info">No BOM yet — import it on the
+    <a href="{% url 'engineering:bom' project.pk %}">BOM tab</a> first.</li></div>
+{% endif %}
+
+{% if rfqs %}
+  <table class="data">
+    <thead><tr><th>RFQ</th><th>Status</th><th class="num">Lines</th><th class="num">Quotes</th><th>Created</th><th></th></tr></thead>
+    <tbody>
+      {% for r in rfqs %}
+        <tr>
+          <td><strong>{{ r.title }}</strong></td>
+          <td><span class="badge stage-{{ r.status }}">{{ r.get_status_display }}</span></td>
+          <td class="num">{{ r.line_count }}</td>
+          <td class="num">{{ r.quotes.count }}</td>
+          <td class="meta">{{ r.created_at|date:"M j" }}</td>
+          <td><a class="btn secondary sm" href="{% url 'sourcing:rfq_detail' project.pk r.id %}">Open</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <div class="card"><p class="empty">No RFQs yet.</p></div>
+{% endif %}
+{% endblock %}
