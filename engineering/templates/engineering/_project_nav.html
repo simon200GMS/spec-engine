@@ -5,6 +5,9 @@
     <p class="meta">{{ project.idea }}</p>
   </div>
   <div style="text-align:right;">
+    {% with proj=project.project %}
+      {% if proj %}<span class="badge ready" title="Lifecycle phase">⛭ {{ proj.get_current_phase_display }}</span>{% endif %}
+    {% endwith %}
     {% with rev=project.spec_review %}
       <span class="badge {% if rev %}{{ rev.status }}{% else %}pending{% endif %}">
         {% if rev %}{{ rev.get_status_display }}{% else %}Pending review{% endif %}

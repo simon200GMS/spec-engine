@@ -33,6 +33,9 @@
           <span class="badge {{ r.review_status }}">{{ r.review_display }}</span>
         </div>
         <div class="idea">{{ r.project.idea }}</div>
+        {% with proj=r.project.project %}
+          {% if proj %}<div><span class="badge ready">⛭ {{ proj.get_current_phase_display }}</span></div>{% endif %}
+        {% endwith %}
         <div class="progress-wrap">
           <div class="progress"><span style="width:{{ r.pct }}%"></span></div>
           <span class="meta">{{ r.task_done }}/{{ r.task_total }} tasks</span>

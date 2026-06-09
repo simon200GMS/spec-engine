@@ -22,20 +22,21 @@ from .models import (
 
 
 def visible_projects(user):
-    """Projects this user may see.
+    """Projects (specs.Product) this user may see, via the participant graph.
 
-    - Admins/managers: all projects that have a generated specification.
-    - Engineers: projects they're assigned to.
-    - Owners: projects they own.
+    - Platform admins / managers: all projects with a specification.
+    - Everyone else: projects where they (or their org) participate, plus any they
+      own or are legacy-assigned to (fallback during the Phase 2.5 cutover).
     """
     base = Product.objects.filter(specification__isnull=False)
     profile = get_profile(user)
     if user.is_superuser or (profile and profile.can_manage):
         return base
-    if profile and profile.is_owner:
-        return base.filter(owner=user)
-    # Engineer: assigned projects (and any they own, just in case).
-    return base.filter(Q(assignments__engineer=user) | Q(owner=user)).distinct()
+    return base.filter(
+        Q(project__participants__user=user)
+        | Q(owner=user)
+        | Q(assignments__engineer=user)
+    ).distinct()
 
 
 def get_project_or_404(user, pk) -> Product:

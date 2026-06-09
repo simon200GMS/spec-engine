@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "accounts",
     "specs",
     "engineering",
+    "pipeline",
 ]
 
 MIDDLEWARE = [
