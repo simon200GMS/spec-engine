@@ -21,6 +21,7 @@
 </div>
 
 <nav class="subnav">
+  <a href="{% url 'pipeline:board' project.pk %}" class="{% if active == 'pipeline' %}active{% endif %}">Pipeline</a>
   <a href="{% url 'engineering:review' project.pk %}" class="{% if active == 'review' %}active{% endif %}">Review</a>
   <a href="{% url 'engineering:hardware' project.pk %}" class="{% if active == 'hardware' %}active{% endif %}">Hardware</a>
   <a href="{% url 'engineering:bom' project.pk %}" class="{% if active == 'bom' %}active{% endif %}">BOM</a>

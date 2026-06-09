@@ -1,0 +1,14 @@
+{% for n in notes %}
+  <div class="notif {{ n.state }}">
+    <div>
+      <span class="src ai">{{ n.event.get_verb_display }}</span>
+      {{ n.event.summary }}
+      {% if n.event.project %}
+        <a href="{% url 'pipeline:board' n.event.project.product_id %}" class="meta">{{ n.event.project.code }}</a>
+      {% endif %}
+    </div>
+    <span class="when">{{ n.created_at|date:"M j, g:i a" }}{% if n.state == 'unread' %} · <b>new</b>{% endif %}</span>
+  </div>
+{% empty %}
+  <p class="empty">No notifications.</p>
+{% endfor %}

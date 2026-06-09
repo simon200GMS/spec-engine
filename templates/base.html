@@ -20,6 +20,11 @@
         <a href="{% url 'specs:home' %}">New product</a>
         {% if profile.is_admin %}<a href="/admin/">Admin</a>{% endif %}
         {% if user.is_authenticated %}
+          <a href="{% url 'pipeline:notifications' %}" title="Notifications">
+            🔔{% if unread_notifications %}<span class="notif-dot">{{ unread_notifications }}</span>{% endif %}
+          </a>
+        {% endif %}
+        {% if user.is_authenticated %}
           <span class="user-chip">
             <span>{{ profile.display_name }}</span>
             <span class="role">{{ profile.get_role_display }}</span>

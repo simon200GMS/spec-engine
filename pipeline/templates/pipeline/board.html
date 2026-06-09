@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Pipeline{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Lifecycle Pipeline</h2>
+    <p class="lead">Stages can run in parallel. Gated stages need a human approval to
+      advance — AI agents may prepare a stage but never approve a gate.</p>
+
+    <div class="timeline">
+      {% for r in rows %}
+        <div class="tl-stage status-{{ r.stage.status }}">
+          <div class="tl-dot"></div>
+          <div class="tl-body">
+            <div class="tl-head">
+              <strong>{{ r.stage.get_key_display }}</strong>
+              <span class="badge stage-{{ r.stage.status }}">{{ r.stage.get_status_display }}</span>
+              {% if r.stage.is_overdue %}<span class="overdue">⚠ SLA breached</span>{% endif %}
+            </div>
+            <div class="meta">
+              {% if r.stage.owner %}Owner: {{ r.stage.owner }} · {% endif %}
+              {% if r.stage.sla_due_at %}Due {{ r.stage.sla_due_at|date:"M j" }} · {% endif %}
+              {% if r.stage.days_in_stage is not None %}{{ r.stage.days_in_stage }}d in stage{% endif %}
+              {% if r.parallel_with %}<br><span class="meta">∥ can overlap: {{ r.parallel_with|join:", " }}</span>{% endif %}
+            </div>
+
+            {% if can_edit or can_approve %}
+            <div class="tl-actions">
+              {% if r.stage.status == 'not_started' and can_edit %}
+                <form method="post" action="{% url 'pipeline:stage_start' project.pk %}">
+                  {% csrf_token %}<input type="hidden" name="key" value="{{ r.stage.key }}">
+                  <button class="btn secondary sm" type="submit">Start stage</button>
+                </form>
+              {% endif %}
+              {% if r.has_gate and r.stage.status == 'active' and can_edit and not r.pending_gate %}
+                <form method="post" action="{% url 'pipeline:gate_request' project.pk r.stage.id %}">
+                  {% csrf_token %}<button class="btn secondary sm" type="submit">Request gate ▸</button>
+                </form>
+              {% endif %}
+              {% if r.pending_gate %}
+                {% if can_approve %}
+                  <form method="post" action="{% url 'pipeline:gate_decide' project.pk r.pending_gate.id %}" class="gate-form">
+                    {% csrf_token %}
+                    <input type="text" class="field sm" name="note" placeholder="Note (optional)">
+                    <button class="btn sm" name="decision" value="approved" type="submit">Approve ✓</button>
+                    <button class="btn danger sm" name="decision" value="changes_requested" type="submit">Changes</button>
+                    <button class="btn danger sm" name="decision" value="rejected" type="submit">Reject</button>
+                  </form>
+                {% else %}
+                  <span class="meta">⏳ Awaiting {{ r.pending_gate.get_required_role_display }} approval</span>
+                {% endif %}
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Recent activity</h2>
+      <ul class="plist">
+        {% for t in transitions %}
+          <li>
+            <span>{{ t.from_key|default:"∅" }} → <strong>{{ t.to_key }}</strong></span>
+            <span class="meta">{{ t.created_at|date:"M j" }}</span>
+          </li>
+        {% empty %}<li class="meta">No transitions yet.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
