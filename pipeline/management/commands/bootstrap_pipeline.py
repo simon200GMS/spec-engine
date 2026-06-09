@@ -64,6 +64,23 @@ class Command(BaseCommand):
                 key=key, defaults={"display_name": name, "kind": kind}
             )
 
+        # 2b) Agent runtime: default policies (L1 SUGGEST) + day-1 triggers
+        from pipeline.models import AgentPolicy, AgentTrigger, Autonomy
+        for agent_key in ["compliance", "sourcing", "dfm", "pm"]:
+            AgentPolicy.objects.get_or_create(
+                agent_key=agent_key, project=None,
+                defaults={"autonomy": Autonomy.SUGGEST, "monthly_budget_usd": 20},
+            )
+        AgentTrigger.objects.get_or_create(
+            agent_key="pm", kind=AgentTrigger.Kind.EVENT, verb="component.changed",
+            project=None, defaults={"enabled": True})
+        AgentTrigger.objects.get_or_create(
+            agent_key="sourcing", kind=AgentTrigger.Kind.EVENT, verb="stage.entered",
+            project=None, defaults={"enabled": False})  # opt-in (broad)
+        AgentTrigger.objects.get_or_create(
+            agent_key="pm", kind=AgentTrigger.Kind.SCHEDULE, cron="6h",
+            project=None, defaults={"enabled": True})
+
         # 3) Platform org + a couple of vetted vendor orgs (so RFQ invites have options)
         platform, _ = Organization.objects.get_or_create(
             name="SpecForge Platform",

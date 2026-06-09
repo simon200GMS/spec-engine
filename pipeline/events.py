@@ -74,4 +74,12 @@ def fan_out(event):
     ])
     event.fanned_out = True
     event.save(update_fields=["fanned_out"])
+
+    # Phase 5: also dispatch the event to any matching agent triggers (eager;
+    # a worker would call this same path). Never let it break the caller.
+    try:
+        from . import dispatch
+        dispatch.handle_event(event)
+    except Exception:
+        pass
     return len(recipients)

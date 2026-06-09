@@ -250,7 +250,10 @@ def agent_run(request, pk):
     if not eng_services.can_edit(request.user, project):
         raise PermissionDenied
     kind = request.POST.get("kind")
-    result = agents.run_agent(project, kind, request.user)
+    mode = request.POST.get("mode", "suggest")  # suggest | act
+    from pipeline import runtime
+    run = runtime.run(kind, project, user=request.user, mode=mode)
+    result = run.output_summary if run else "Agent is disabled — enable it in the Command Center."
     if request.headers.get("HX-Request"):
         return render(request, "lifecycle/partials/agent_result.html", {"result": result, "kind": kind})
     messages.success(request, result)

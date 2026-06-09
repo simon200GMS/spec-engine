@@ -134,3 +134,65 @@ def mark_read(request):
             "notes": request.user.notifications.select_related("event")[:100]
         })
     return redirect("pipeline:notifications")
+
+
+# ---------------------------------------------------------------------------
+# Command Center (cross-project agent control plane)
+# ---------------------------------------------------------------------------
+@role_required("can_engineer", "is_owner", "is_admin")
+def command_center(request):
+    from .models import AgentAction, AgentPolicy, AgentRun, AgentTrigger
+
+    runs = AgentRun.objects.select_related("project", "trigger")[:30]
+    inbox = AgentAction.objects.select_related("project", "run").filter(
+        state=AgentAction.State.PROPOSED)[:50]
+    review = AgentRun.objects.filter(status=AgentRun.Status.NEEDS_REVIEW)[:20]
+    policies = AgentPolicy.objects.filter(project__isnull=True).order_by("agent_key")
+    from .models import Autonomy
+    return render(request, "pipeline/command_center.html", {
+        "runs": runs, "inbox": inbox, "review": review, "policies": policies,
+        "triggers": AgentTrigger.objects.all(),
+        "autonomy_choices": Autonomy.choices,
+        "stats": {
+            "total_runs": AgentRun.objects.count(),
+            "needs_review": review.count(),
+            "proposed": inbox.count(),
+        },
+    })
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def action_decide(request, action_id):
+    from .models import AgentAction
+    from . import runtime
+    action = get_object_or_404(AgentAction, pk=action_id, state=AgentAction.State.PROPOSED)
+    if request.POST.get("decision") == "approve":
+        runtime.apply_action(action, request.user)
+        messages.success(request, "Action approved and applied.")
+    else:
+        action.state = AgentAction.State.REJECTED
+        action.approved_by = request.user
+        action.save(update_fields=["state", "approved_by"])
+        messages.info(request, "Action rejected.")
+    return redirect("pipeline:command_center")
+
+
+@require_POST
+@role_required("can_manage", "is_admin")
+def policy_update(request, policy_id):
+    from .models import AgentPolicy, Autonomy
+    policy = get_object_or_404(AgentPolicy, pk=policy_id)
+    autonomy = request.POST.get("autonomy")
+    if autonomy in dict(Autonomy.choices):
+        policy.autonomy = autonomy
+    budget = request.POST.get("monthly_budget_usd")
+    if budget:
+        try:
+            policy.monthly_budget_usd = budget
+        except Exception:
+            pass
+    policy.enabled = request.POST.get("enabled") == "on"
+    policy.save()
+    messages.success(request, f"Updated policy for {policy.agent_key}.")
+    return redirect("pipeline:command_center")

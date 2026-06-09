@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}AI Command Center{% endblock %}
+
+{% block content %}
+<h1 style="margin-top:0;">🛰️ AI Command Center</h1>
+<p class="lead">Cross-project control plane for the agent runtime. Agents run on
+  events and schedules; you approve actions and set how much autonomy each agent has.</p>
+
+<div class="stat-grid">
+  <div class="stat"><div class="v">{{ stats.total_runs }}</div><div class="k">Total agent runs</div></div>
+  <div class="stat"><div class="v">{{ stats.proposed }}</div><div class="k">Actions awaiting approval</div></div>
+  <div class="stat"><div class="v">{{ stats.needs_review }}</div><div class="k">Runs needing review</div></div>
+  <div class="stat"><div class="v">{{ policies|length }}</div><div class="k">Agents</div></div>
+</div>
+
+<div class="split">
+  <div>
+    <div class="card">
+      <h2>Action inbox</h2>
+      <p class="help">Proposed actions from agents running at "Act with approval".</p>
+      {% for a in inbox %}
+        <div class="comment" style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
+          <div>
+            <span class="src ai">{{ a.agent_key }}</span> {{ a.description }}
+            {% if a.project %}<div class="meta">{{ a.project.title|default:a.project }}</div>{% endif %}
+          </div>
+          <form method="post" action="{% url 'pipeline:action_decide' a.id %}" style="white-space:nowrap;">
+            {% csrf_token %}
+            <button class="btn sm" name="decision" value="approve">Approve</button>
+            <button class="btn danger sm" name="decision" value="reject">Reject</button>
+          </form>
+        </div>
+      {% empty %}<p class="empty">No actions awaiting approval.</p>{% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>Recent agent runs</h2>
+      <table class="data">
+        <thead><tr><th>Agent</th><th>Project</th><th>Mode</th><th>Status</th><th>When</th></tr></thead>
+        <tbody>
+          {% for r in runs %}
+            <tr>
+              <td><strong>{{ r.agent_key }}</strong></td>
+              <td>{{ r.project.title|default:r.project|default:"—" }}</td>
+              <td>{{ r.mode }}</td>
+              <td><span class="badge stage-{% if r.status == 'succeeded' %}complete{% elif r.status == 'needs_review' %}ready_for_gate{% elif r.status == 'failed' %}blocked{% else %}active{% endif %}">{{ r.get_status_display }}</span></td>
+              <td class="meta">{{ r.created_at|date:"M j, g:i a" }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="5" class="meta">No runs yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Agent policies</h2>
+      <p class="help">Default autonomy + monthly budget per agent. Gate approvals are
+        always human — agents can never pass a gate.</p>
+      {% for p in policies %}
+        <form method="post" action="{% url 'pipeline:policy_update' p.id %}" style="border-bottom:1px solid var(--line);padding:12px 0;">
+          {% csrf_token %}
+          <strong>{{ p.agent_key }}</strong>
+          <div class="form-row" style="margin:8px 0;">
+            <select name="autonomy" class="field sm">
+              {% for v, label in autonomy_choices %}<option value="{{ v }}" {% if p.autonomy == v %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <label class="help" style="display:flex;align-items:center;gap:6px;">
+            Budget $ <input class="field sm" type="number" step="0.01" name="monthly_budget_usd" value="{{ p.monthly_budget_usd }}" style="width:90px;">
+          </label>
+          <label class="help" style="display:flex;align-items:center;gap:6px;margin-top:6px;">
+            <input type="checkbox" name="enabled" {% if p.enabled %}checked{% endif %}> enabled
+          </label>
+          <button class="btn secondary sm" type="submit" style="margin-top:8px;">Save</button>
+        </form>
+      {% empty %}<p class="empty">No policies seeded.</p>{% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>Triggers</h2>
+      <ul class="plist">
+        {% for t in triggers %}
+          <li><span>{{ t.agent_key }}</span><span class="meta">{{ t.get_kind_display }}: {{ t.verb|default:t.cron }}</span></li>
+        {% empty %}<li class="meta">No triggers.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

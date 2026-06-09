@@ -25,6 +25,7 @@
         {% if profile.can_engineer or profile.is_owner or profile.is_admin %}
           <a href="{% url 'engineering:dashboard' %}" class="{% if vn == 'engineering:dashboard' %}active{% endif %}">▦ Dashboard</a>
           <a href="{% url 'specs:home' %}" class="{% if vn == 'specs:home' %}active{% endif %}">✦ New Product</a>
+          <a href="{% url 'pipeline:command_center' %}" class="{% if vn == 'pipeline:command_center' %}active{% endif %}">🛰️ Command Center</a>
         {% endif %}
         <a href="{% url 'pipeline:notifications' %}" class="{% if vn == 'pipeline:notifications' %}active{% endif %}">
           🔔 Notifications{% if unread_notifications %}<span class="notif-dot">{{ unread_notifications }}</span>{% endif %}

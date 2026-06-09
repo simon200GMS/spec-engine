@@ -45,7 +45,8 @@ def _wireless(project):
 # ---------------------------------------------------------------------------
 # Compliance agent — scope required certifications from markets + product class
 # ---------------------------------------------------------------------------
-def compliance_agent(project, user):
+def scope_regimes(project):
+    """Read-only: the certification regimes implied by markets + product class."""
     markets = _markets(project)
     regimes = []
     if "US" in markets:
@@ -59,7 +60,11 @@ def compliance_agent(project, user):
     if _wireless(project):
         regimes += [("CE / RED (radio)", "EU")]
     regimes += [("UN 38.3 (battery transport)", "Global")]
+    return markets, regimes
 
+
+def compliance_agent(project, user):
+    markets, regimes = scope_regimes(project)
     created = 0
     for regime, market in regimes:
         _, was = ComplianceItem.objects.get_or_create(
@@ -133,29 +138,31 @@ def dfm_agent(project, user):
 # ---------------------------------------------------------------------------
 # PM / risk agent — scan the project and post a risk summary
 # ---------------------------------------------------------------------------
-def pm_agent(project, user):
+def scan_risks(project):
+    """Read-only: list current risk strings for the project."""
     proj = ensure_project(project)
     risks = []
-
     overdue = [s.get_key_display() for s in proj.stages.all() if s.is_overdue]
     if overdue:
-        risks.append(f"⏰ Overdue stages: {', '.join(overdue)}.")
-
+        risks.append(f"Overdue stages: {', '.join(overdue)}.")
     single_source = project.bom_lines.filter(supplier__isnull=True).count()
     if single_source:
-        risks.append(f"🔗 {single_source} BOM line(s) have no qualified supplier — single-source risk.")
-
+        risks.append(f"{single_source} BOM line(s) have no qualified supplier - single-source risk.")
     open_tasks = project.tasks.exclude(status="done").count()
     if open_tasks:
-        risks.append(f"📋 {open_tasks} engineering task(s) still open.")
-
+        risks.append(f"{open_tasks} engineering task(s) still open.")
     failed = project.compliance_items.filter(status="failed").count() if hasattr(project, "compliance_items") else 0
     if failed:
-        risks.append(f"⚠ {failed} compliance item(s) failed.")
-
+        risks.append(f"{failed} compliance item(s) failed.")
     if not risks:
-        risks.append("✅ No major schedule, sourcing, or compliance risks detected right now.")
+        risks.append("No major schedule, sourcing, or compliance risks detected right now.")
+    return risks
 
+
+def pm_agent(project, user):
+    proj = ensure_project(project)
+    risks = scan_risks(project)
+    overdue = any("Overdue" in r for r in risks)
     body = "AI program-manager scan:\n" + "\n".join(f"- {r}" for r in risks)
     project.discussions.create(source="ai", body=body, internal_only=False)
     events.emit(Verb.SLA_AT_RISK if overdue else Verb.COMMENT_ADDED, project=proj,

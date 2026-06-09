@@ -19,7 +19,9 @@
             hx-swap="innerHTML" hx-indicator="#busy-{{ kind }}">
         {% csrf_token %}
         <input type="hidden" name="kind" value="{{ kind }}">
-        <button class="btn" type="submit">Run agent <span id="busy-{{ kind }}" class="htmx-indicator">…</span></button>
+        <button class="btn secondary sm" type="submit" name="mode" value="suggest">Suggest</button>
+        <button class="btn sm" type="submit" name="mode" value="act">Act now</button>
+        <span id="busy-{{ kind }}" class="htmx-indicator meta">…</span>
       </form>
       <div id="result-{{ kind }}"></div>
       {% endif %}

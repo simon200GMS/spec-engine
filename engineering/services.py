@@ -140,6 +140,17 @@ def change_component(project, category, *, component=None, name_override="",
             reason=reason or "Component selection updated.",
             engineer=user,
         )
+        # Emit a lifecycle event so the agent runtime can react (cost/risk re-eval).
+        try:
+            from pipeline import events
+            from pipeline.models import Verb
+            from pipeline.services import ensure_project
+            events.emit(Verb.COMPONENT_CHANGED, project=ensure_project(project),
+                        actor_user=user,
+                        summary=f"{pc.get_category_display()} changed: {old_label} → {new_label}",
+                        target=pc)
+        except Exception:
+            pass
     return pc
 
 

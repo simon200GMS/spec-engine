@@ -413,3 +413,155 @@ class NotificationPreference(models.Model):
 
     def __str__(self):
         return f"Prefs for {self.user.get_username()}"
+
+
+# ===========================================================================
+# Phase 5 — Agent Runtime
+# ===========================================================================
+class Autonomy(models.TextChoices):
+    OFF = "off", "Off (L0)"
+    SUGGEST = "suggest", "Suggest (L1)"
+    ACT_APPROVAL = "act_approval", "Act with approval (L2)"
+    AUTO = "auto", "Auto-bounded (L3)"
+
+
+class AgentTrigger(models.Model):
+    """When an agent should run: on an event verb, on a schedule, or manually."""
+
+    class Kind(models.TextChoices):
+        EVENT = "event", "Event-driven"
+        SCHEDULE = "schedule", "Scheduled"
+        MANUAL = "manual", "Manual"
+
+    agent_key = models.CharField(max_length=40, help_text="Registry key, e.g. 'risk'.")
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.EVENT)
+    verb = models.CharField(max_length=40, blank=True, help_text="For event kind: pipeline Verb value.")
+    cron = models.CharField(max_length=40, blank=True, help_text="For schedule kind.")
+    project = models.ForeignKey(
+        Product, null=True, blank=True, on_delete=models.CASCADE, related_name="agent_triggers",
+        help_text="Null = all projects.",
+    )
+    enabled = models.BooleanField(default=True)
+    dedupe_window_s = models.PositiveIntegerField(default=60)
+
+    def __str__(self):
+        return f"{self.agent_key} ⟵ {self.get_kind_display()} {self.verb or self.cron}"
+
+
+class AgentPolicy(models.Model):
+    """Autonomy + budget for an agent. project=null is the platform default."""
+
+    agent_key = models.CharField(max_length=40)
+    project = models.ForeignKey(
+        Product, null=True, blank=True, on_delete=models.CASCADE, related_name="agent_policies"
+    )
+    autonomy = models.CharField(max_length=20, choices=Autonomy.choices, default=Autonomy.SUGGEST)
+    monthly_budget_usd = models.DecimalField(max_digits=10, decimal_places=2, default=20)
+    max_action_value_usd = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    enabled = models.BooleanField(default=True)
+
+    class Meta:
+        unique_together = ("agent_key", "project")
+        verbose_name_plural = "agent policies"
+
+    def __str__(self):
+        scope = self.project or "default"
+        return f"{self.agent_key} @ {scope}: {self.get_autonomy_display()}"
+
+
+class AgentRun(models.Model):
+    """Ledger row for one agent execution — audit, cost, and Command Center feed."""
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        RUNNING = "running", "Running"
+        SUCCEEDED = "succeeded", "Succeeded"
+        FAILED = "failed", "Failed"
+        NEEDS_REVIEW = "needs_review", "Needs review"
+        CANCELLED = "cancelled", "Cancelled"
+
+    agent_key = models.CharField(max_length=40)
+    project = models.ForeignKey(
+        Product, null=True, blank=True, on_delete=models.CASCADE, related_name="agent_runs"
+    )
+    trigger = models.ForeignKey(
+        AgentTrigger, null=True, blank=True, on_delete=models.SET_NULL, related_name="runs"
+    )
+    trigger_event = models.ForeignKey(
+        Event, null=True, blank=True, on_delete=models.SET_NULL, related_name="agent_runs"
+    )
+    mode = models.CharField(max_length=20, default="suggest")  # suggest | act
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.QUEUED)
+    autonomy = models.CharField(max_length=20, choices=Autonomy.choices, default=Autonomy.SUGGEST)
+    output_summary = models.TextField(blank=True)
+    confidence = models.FloatField(default=0.7)
+    tokens_in = models.PositiveIntegerField(default=0)
+    tokens_out = models.PositiveIntegerField(default=0)
+    cost_usd = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    requires_human = models.BooleanField(default=False)
+    chain_depth = models.PositiveIntegerField(default=0)
+    idempotency_key = models.CharField(max_length=120, null=True, blank=True, unique=True)
+    triggered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.agent_key} run ({self.get_status_display()})"
+
+
+class AgentAction(models.Model):
+    """A bounded action an agent proposes/applies — the only path to domain writes."""
+
+    class State(models.TextChoices):
+        PROPOSED = "proposed", "Proposed"
+        APPLIED = "applied", "Applied"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        REVERTED = "reverted", "Reverted"
+
+    run = models.ForeignKey(AgentRun, on_delete=models.CASCADE, related_name="actions")
+    project = models.ForeignKey(
+        Product, null=True, blank=True, on_delete=models.CASCADE, related_name="agent_actions"
+    )
+    agent_key = models.CharField(max_length=40)
+    tool_key = models.CharField(max_length=60)
+    description = models.CharField(max_length=300)
+    params = models.JSONField(default=dict, blank=True)
+    state = models.CharField(max_length=20, choices=State.choices, default=State.PROPOSED)
+    result = models.JSONField(default=dict, blank=True)
+    reversible = models.BooleanField(default=False)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.tool_key}: {self.description[:50]} ({self.get_state_display()})"
+
+
+class AgentMemory(models.Model):
+    agent_key = models.CharField(max_length=40)
+    project = models.ForeignKey(
+        Product, null=True, blank=True, on_delete=models.CASCADE, related_name="agent_memories"
+    )
+    key = models.CharField(max_length=80)
+    value = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("agent_key", "project", "key")
+        verbose_name_plural = "agent memories"
+
+    def __str__(self):
+        return f"{self.agent_key}:{self.key}"
