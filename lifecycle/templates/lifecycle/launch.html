@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Launch{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Launch checklist</h2>
+    <div class="progress-wrap" style="max-width:360px;margin-bottom:16px;">
+      <div class="progress"><span style="width:{% widthratio done total 100 %}%"></span></div>
+      <span class="meta">{{ done }}/{{ total }} done</span>
+    </div>
+    <div class="card">
+      {% for it in items %}
+        <div class="comment" style="display:flex;align-items:center;gap:10px;">
+          {% if can_edit %}
+          <form method="post" action="{% url 'lifecycle:launch_toggle' project.pk it.id %}">
+            {% csrf_token %}
+            <button class="btn ghost sm" type="submit">{% if it.done %}✅{% else %}⬜{% endif %}</button>
+          </form>
+          {% else %}{% if it.done %}✅{% else %}⬜{% endif %}{% endif %}
+          <span style="{% if it.done %}text-decoration:line-through;color:var(--muted);{% endif %}">{{ it.title }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div>
+    {% if can_edit %}
+    <div class="card">
+      <h3>Add item</h3>
+      <form method="post" action="{% url 'lifecycle:launch_add' project.pk %}">
+        {% csrf_token %}
+        <div class="form-row"><input class="field" name="title" placeholder="Checklist item" required></div>
+        <button class="btn" type="submit">Add</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

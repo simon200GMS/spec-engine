@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Compliance{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Compliance</h2>
+    <p class="lead">Certifications required for the target markets. Cleared when every
+      item is Passed or N/A.</p>
+    {% if items %}
+      <table class="data">
+        <thead><tr><th>Regime</th><th>Market</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for it in items %}
+            <tr>
+              <td><strong>{{ it.regime }}</strong></td>
+              <td>{{ it.market|default:"—" }}</td>
+              <td>
+                {% if can_edit %}
+                <form method="post" action="{% url 'lifecycle:compliance_status' project.pk it.id %}">
+                  {% csrf_token %}
+                  <select name="status" onchange="this.form.submit()" class="field sm">
+                    {% for v, label in statuses %}<option value="{{ v }}" {% if it.status == v %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                  </select>
+                </form>
+                {% else %}{{ it.get_status_display }}{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="card"><p class="empty">No compliance items yet. Add them, or run the
+        <a href="{% url 'lifecycle:agents_console' project.pk %}">Compliance Agent</a> to auto-scope.</p></div>
+    {% endif %}
+  </div>
+  <div>
+    {% if can_edit %}
+    <div class="card">
+      <h3>Add requirement</h3>
+      <form method="post" action="{% url 'lifecycle:compliance_add' project.pk %}">
+        {% csrf_token %}
+        <div class="form-row"><input class="field" name="regime" placeholder="e.g. FCC Part 15" required></div>
+        <div class="form-row"><input class="field" name="market" placeholder="Market (e.g. US)"></div>
+        <button class="btn" type="submit">Add</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

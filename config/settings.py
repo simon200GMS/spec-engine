@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "engineering",
     "pipeline",
     "sourcing",
+    "lifecycle",
 ]
 
 MIDDLEWARE = [
@@ -131,6 +132,18 @@ STORAGES = {
 # Uploaded files (schematics, CAD, firmware, datasheets, photos).
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Optional S3-compatible object storage for uploads. Off by default (local FS);
+# set USE_S3=True + AWS_* env vars to persist media off the ephemeral container
+# disk. Requires django-storages + boto3 (in requirements.txt).
+USE_S3 = config("USE_S3", default=False, cast=bool)
+if USE_S3:
+    AWS_ACCESS_KEY_ID = config("AWS_ACCESS_KEY_ID", default="")
+    AWS_SECRET_ACCESS_KEY = config("AWS_SECRET_ACCESS_KEY", default="")
+    AWS_STORAGE_BUCKET_NAME = config("AWS_STORAGE_BUCKET_NAME", default="")
+    AWS_S3_REGION_NAME = config("AWS_S3_REGION_NAME", default="")
+    AWS_S3_ENDPOINT_URL = config("AWS_S3_ENDPOINT_URL", default="") or None
+    STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
 
 # Authentication
 LOGIN_URL = "accounts:login"

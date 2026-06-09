@@ -27,10 +27,15 @@
   <a href="{% url 'engineering:bom' project.pk %}" class="{% if active == 'bom' %}active{% endif %}">BOM</a>
   <a href="{% url 'sourcing:rfq_list' project.pk %}" class="{% if active == 'sourcing' %}active{% endif %}">Sourcing</a>
   <a href="{% url 'sourcing:dfm_list' project.pk %}" class="{% if active == 'dfm' %}active{% endif %}">DFM</a>
+  <a href="{% url 'lifecycle:prototyping' project.pk %}" class="{% if active == 'prototyping' %}active{% endif %}">Prototyping</a>
+  <a href="{% url 'lifecycle:compliance' project.pk %}" class="{% if active == 'compliance' %}active{% endif %}">Compliance</a>
+  <a href="{% url 'lifecycle:production' project.pk %}" class="{% if active == 'production' %}active{% endif %}">Production</a>
+  <a href="{% url 'lifecycle:launch' project.pk %}" class="{% if active == 'launch' %}active{% endif %}">Launch</a>
   <a href="{% url 'engineering:tasks' project.pk %}" class="{% if active == 'tasks' %}active{% endif %}">Tasks</a>
   <a href="{% url 'engineering:files' project.pk %}" class="{% if active == 'files' %}active{% endif %}">Files</a>
   <a href="{% url 'engineering:decisions' project.pk %}" class="{% if active == 'decisions' %}active{% endif %}">Decisions</a>
   <a href="{% url 'engineering:assistant' project.pk %}" class="{% if active == 'assistant' %}active{% endif %}">AI Assistant</a>
+  <a href="{% url 'lifecycle:agents_console' project.pk %}" class="{% if active == 'agents' %}active{% endif %}">🤖 Agents</a>
   {% if project.has_specification %}
     <a href="{% url 'specs:spec_detail' project.pk %}" target="_blank">Full spec ↗</a>
   {% endif %}

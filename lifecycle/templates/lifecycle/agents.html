@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · AI Agents{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<h2>🤖 AI Agents</h2>
+<p class="lead">Proactive agents that <em>do work</em> on this project between human
+  touchpoints. Every action is attributed to the agent and logged. You review and
+  approve the results — agents never pass a gate.</p>
+
+<div class="proj-grid">
+  {% for kind, name, desc in agent_cards %}
+    <div class="proj">
+      <h3>{{ name }}</h3>
+      <div class="idea">{{ desc }}</div>
+      {% if can_edit %}
+      <form hx-post="{% url 'lifecycle:agent_run' project.pk %}" hx-target="#result-{{ kind }}"
+            hx-swap="innerHTML" hx-indicator="#busy-{{ kind }}">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <button class="btn" type="submit">Run agent <span id="busy-{{ kind }}" class="htmx-indicator">…</span></button>
+      </form>
+      <div id="result-{{ kind }}"></div>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>
+
+<div class="card" style="margin-top:20px;">
+  <h2>Agent activity</h2>
+  <ul class="plist">
+    {% for e in agent_events %}
+      <li>
+        <span>🤖 <strong>{{ e.actor_agent.display_name }}</strong> — {{ e.summary }}</span>
+        <span class="meta">{{ e.created_at|date:"M j, g:i a" }}</span>
+      </li>
+    {% empty %}<li class="meta">No agent activity yet. Run an agent above.</li>{% endfor %}
+  </ul>
+</div>
+{% endblock %}

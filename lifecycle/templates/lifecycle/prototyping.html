@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Prototyping{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>Prototyping</h2>
+    <p class="lead">Build stages (PoC → EVT → DVT → PVT) and test results. A passing
+      DVT/PVT completes the Prototyping stage.</p>
+    {% for b in builds %}
+      <div class="card">
+        <div class="proj-head">
+          <h3 style="margin:0;">{{ b.get_phase_display }} <span class="meta">×{{ b.quantity }}</span></h3>
+          {% if can_edit %}
+          <form method="post" action="{% url 'lifecycle:build_status' project.pk b.id %}">
+            {% csrf_token %}
+            <select name="status" onchange="this.form.submit()" class="field sm">
+              {% for v, label in build_statuses %}<option value="{{ v }}" {% if b.status == v %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </form>
+          {% else %}<span class="badge stage-{{ b.status }}">{{ b.get_status_display }}</span>{% endif %}
+        </div>
+        <p class="meta">{{ b.tests_passed }}/{{ b.tests_total }} tests passing</p>
+        <table class="data">
+          <tbody>
+            {% for t in b.tests.all %}
+              <tr><td>{{ t.name }}</td><td><span class="prio {% if t.result == 'pass' %}could{% elif t.result == 'fail' %}must{% else %}should{% endif %}">{{ t.get_result_display }}</span> {{ t.notes }}</td></tr>
+            {% empty %}<tr><td class="meta" colspan="2">No tests logged.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+        {% if can_edit %}
+        <form method="post" action="{% url 'lifecycle:test_add' project.pk b.id %}" class="toolbar" style="margin-top:8px;">
+          {% csrf_token %}
+          <input class="field sm" name="name" placeholder="Test name" required style="width:auto;flex:1;">
+          <select name="result" class="field sm" style="width:auto;">
+            <option value="pending">Pending</option><option value="pass">Pass</option><option value="fail">Fail</option>
+          </select>
+          <button class="btn secondary sm" type="submit">Add test</button>
+        </form>
+        {% endif %}
+      </div>
+    {% empty %}
+      <div class="card"><p class="empty">No builds yet.</p></div>
+    {% endfor %}
+  </div>
+  <div>
+    {% if can_edit %}
+    <div class="card">
+      <h3>New build</h3>
+      <form method="post" action="{% url 'lifecycle:build_add' project.pk %}">
+        {% csrf_token %}
+        <div class="form-row"><select name="phase" class="field">{% for v, label in phases %}<option value="{{ v }}">{{ label }}</option>{% endfor %}</select></div>
+        <div class="form-row"><input class="field" type="number" name="quantity" value="5" placeholder="Quantity"></div>
+        <button class="btn" type="submit">Add build</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
