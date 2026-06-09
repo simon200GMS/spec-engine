@@ -57,6 +57,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    "accounts.middleware.RequireLoginMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -133,7 +134,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 # Authentication
 LOGIN_URL = "accounts:login"
-LOGIN_REDIRECT_URL = "engineering:dashboard"
+LOGIN_REDIRECT_URL = "root"
 LOGOUT_REDIRECT_URL = "accounts:login"
 
 # Django REST Framework

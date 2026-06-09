@@ -320,3 +320,42 @@ table.data tfoot td { font-weight:700; border-top: 2px solid var(--ink); }
 .notif:last-child { border-bottom:0; }
 .notif.unread { background:#f7faff; margin:0 -14px; padding:12px 14px; border-radius:6px; }
 .notif .when { color:var(--muted); font-size:12px; white-space:nowrap; }
+
+/* ===================== Unified sidebar shell ===================== */
+.app { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 240px; flex-shrink: 0; background: var(--surface);
+  border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh;
+  display: flex; flex-direction: column; padding: 18px 14px; gap: 6px;
+}
+.sidebar .brand { margin: 0 0 16px; padding: 0 6px; font-size: 18px; }
+.side-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.side-nav a {
+  display: flex; align-items: center; gap: 9px; padding: 9px 12px;
+  border-radius: 8px; color: var(--muted); font-weight: 600; font-size: 14px;
+}
+.side-nav a:hover { background: #eef1f6; color: var(--ink); text-decoration: none; }
+.side-nav a.active { background: #e7f0ff; color: var(--brand-dark); }
+.side-foot { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.side-foot .user-chip { display: flex; align-items: center; gap: 8px; }
+.side-foot .who { font-weight: 600; font-size: 14px; color: var(--ink); }
+.app-main { flex: 1; min-width: 0; }
+.app-main main { padding: 32px 0 64px; }
+
+.nav-toggle, .mobile-bar { display: none; }
+.notif-dot { margin-left: auto; }
+
+@media (max-width: 860px) {
+  .sidebar {
+    position: fixed; z-index: 50; left: -260px; top: 0;
+    transition: left .2s ease; box-shadow: var(--shadow);
+  }
+  .nav-toggle:checked ~ .app .sidebar { left: 0; }
+  .mobile-bar {
+    display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 16px;
+    background: var(--surface); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .mobile-bar .brand { font-size: 16px; }
+  .hamburger { font-size: 22px; cursor: pointer; line-height: 1; }
+}

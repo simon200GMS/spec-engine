@@ -4,54 +4,66 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Engineering Workspace{% endblock %}</title>
+  <title>{% block title %}SpecForge{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
-  <header class="topbar">
-    <div class="container">
-      <a class="brand" href="{% url 'engineering:dashboard' %}">
+  <input type="checkbox" id="nav-toggle" class="nav-toggle">
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="{% url 'root' %}">
         <span class="logo"></span>
-        <span>SpecForge <small>Engineering Workspace</small></span>
+        <span>SpecForge</span>
       </a>
-      <nav class="nav-links">
+
+      <nav class="side-nav">
+        {% with vn=request.resolver_match.view_name %}
         {% if profile.is_supplier or profile.is_manufacturer %}
-          <a href="{% url 'sourcing:vendor_inbox' %}">Vendor inbox</a>
-        {% else %}
-          <a href="{% url 'engineering:dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Dashboard</a>
-          <a href="{% url 'specs:home' %}">New product</a>
+          <a href="{% url 'sourcing:vendor_inbox' %}" class="{% if 'vendor' in vn %}active{% endif %}">📥 Vendor Inbox</a>
         {% endif %}
-        {% if profile.is_admin %}<a href="/admin/">Admin</a>{% endif %}
-        {% if user.is_authenticated %}
-          <a href="{% url 'pipeline:notifications' %}" title="Notifications">
-            🔔{% if unread_notifications %}<span class="notif-dot">{{ unread_notifications }}</span>{% endif %}
-          </a>
+        {% if profile.can_engineer or profile.is_owner or profile.is_admin %}
+          <a href="{% url 'engineering:dashboard' %}" class="{% if vn == 'engineering:dashboard' %}active{% endif %}">▦ Dashboard</a>
+          <a href="{% url 'specs:home' %}" class="{% if vn == 'specs:home' %}active{% endif %}">✦ New Product</a>
         {% endif %}
+        <a href="{% url 'pipeline:notifications' %}" class="{% if vn == 'pipeline:notifications' %}active{% endif %}">
+          🔔 Notifications{% if unread_notifications %}<span class="notif-dot">{{ unread_notifications }}</span>{% endif %}
+        </a>
+        {% if profile.is_admin %}<a href="/admin/">⚙ Admin</a>{% endif %}
+        {% endwith %}
+      </nav>
+
+      <div class="side-foot">
         {% if user.is_authenticated %}
-          <span class="user-chip">
-            <span>{{ profile.display_name }}</span>
-            <span class="role">{{ profile.get_role_display }}</span>
-          </span>
-          <form method="post" action="{% url 'accounts:logout' %}" style="display:inline;">
+          <div class="user-chip">
+            <div>
+              <div class="who">{{ profile.display_name }}</div>
+              <span class="role">{{ profile.get_role_display }}</span>
+            </div>
+          </div>
+          <form method="post" action="{% url 'accounts:logout' %}">
             {% csrf_token %}<button class="btn ghost" type="submit">Log out</button>
           </form>
-        {% else %}
-          <a href="{% url 'accounts:login' %}" class="btn secondary">Log in</a>
         {% endif %}
-      </nav>
-    </div>
-  </header>
+      </div>
+    </aside>
 
-  <main>
-    <div class="container">
-      {% if messages %}
-        <ul class="messages">
-          {% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}
-        </ul>
-      {% endif %}
-      {% block content %}{% endblock %}
+    <div class="app-main">
+      <header class="mobile-bar">
+        <label for="nav-toggle" class="hamburger">☰</label>
+        <a class="brand" href="{% url 'root' %}"><span class="logo"></span> SpecForge</a>
+      </header>
+      <main>
+        <div class="container">
+          {% if messages %}
+            <ul class="messages">
+              {% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+          {% block content %}{% endblock %}
+        </div>
+      </main>
     </div>
-  </main>
+  </div>
 </body>
 </html>
