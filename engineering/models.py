@@ -487,6 +487,7 @@ class ProjectFile(models.Model):
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    content = models.TextField(blank=True)  # stores raw file content in DB (Railway has ephemeral FS)
 
     class Meta:
         ordering = ["-uploaded_at"]

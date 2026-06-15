@@ -85,7 +85,10 @@ def generate(project, user) -> tuple[ProjectFile, dict]:
         description=f"KiCad netlist + pin table + checklist · {mcu_family}",
         uploaded_by=user,
     )
-    pf.file.save(filename, ContentFile(json.dumps(data, indent=2).encode("utf-8")), save=True)
+    json_bytes = json.dumps(data, indent=2).encode("utf-8")
+    pf.content = json.dumps(data)  # stored in DB — survives Railway container restarts
+    pf.file.save(filename, ContentFile(json_bytes), save=False)
+    pf.save()
 
     return pf, data
 
@@ -391,6 +394,13 @@ def get_latest(project) -> tuple[ProjectFile | None, dict | None]:
     pf = project.files.filter(kind=ProjectFile.Kind.SCHEMATIC).first()
     if not pf:
         return None, None
+    # Prefer DB content (survives Railway ephemeral FS restarts), fall back to file
+    if pf.content:
+        try:
+            data = json.loads(pf.content)
+            return pf, data
+        except Exception:
+            pass
     try:
         data = json.loads(pf.file.read().decode("utf-8"))
     except Exception:

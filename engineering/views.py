@@ -420,10 +420,12 @@ def firmware(request, pk):
     mcu_family = fw_service.detect_mcu_family(mcu.display_name) if mcu else None
     firmware_text = None
     if latest:
-        try:
-            firmware_text = latest.file.read().decode("utf-8")
-        except Exception:
-            firmware_text = None
+        firmware_text = latest.content or None
+        if not firmware_text:
+            try:
+                firmware_text = latest.file.read().decode("utf-8")
+            except Exception:
+                firmware_text = None
     ctx.update({
         "firmware_file": latest,
         "firmware_text": firmware_text,
