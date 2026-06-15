@@ -148,8 +148,9 @@ You are a senior electronics engineer specialising in PCB schematic design. \
 Given a product's MCU, selected components, and firmware pin assignments, \
 generate a complete PCB design package.
 
-Output a single JSON object with these exact keys:
+Your response MUST follow this exact two-part format — nothing else:
 
+PART 1: A JSON object (no markdown fences) with these exact keys:
 {
   "pin_assignments": [
     {
@@ -173,8 +174,8 @@ Output a single JSON object with these exact keys:
     {
       "category": "<Power|Signal|RF|Thermal|Safety>",
       "item": "<specific design requirement>",
-      "critical": true|false,
-      "reference": "<optional standard e.g. ESP32-S3 HW Design Guidelines §4.2>"
+      "critical": true,
+      "reference": "<optional standard>"
     }
   ],
   "passive_components": [
@@ -187,18 +188,24 @@ Output a single JSON object with these exact keys:
       "purpose": "<decoupling|pull-up|current-limit|filter>"
     }
   ],
-  "kicad_netlist": "<complete KiCad .net S-expression string>",
-  "schematic_notes": "<paragraph of design guidance>"
+  "schematic_notes": "<one paragraph of design guidance>"
 }
 
+PART 2: The KiCad netlist in a fenced code block with the tag KICAD_NETLIST:
+```KICAD_NETLIST
+(export (version "E")
+  ...
+)
+```
+
 Rules:
-- Use correct ESP32-S3 GPIO peripheral mapping (SPI2: IO11/IO12/IO10, I2S: IO4/IO5/IO6, ADC: IO1-IO10).
-- Assign dedicated SPI2 host to the display; never share with flash.
-- Include all required passives: 100nF decoupling on every VCC pin, 10µF bulk cap, pull-ups on I2C/reset lines.
-- For battery-powered products: include TP4056 or similar charger IC, protection MOSFET, and fuel gauge if ADC-based.
-- The kicad_netlist must be valid KiCad .net S-expression format parseable by KiCad 7/8.
-- checklist must cover: power sequencing, decoupling, antenna keepout (>5mm from copper), ESD on USB/buttons, audio amp enable sequencing.
-- Output ONLY the JSON object — no prose before or after.
+- Use correct GPIO peripheral mapping for the MCU family.
+- Assign dedicated SPI host to display; never share with flash.
+- Include all required passives: 100nF decoupling on every VCC pin, 10µF bulk.
+- For battery products: include charger IC, protection MOSFET, fuel gauge.
+- The KICAD_NETLIST block must be valid KiCad .net S-expression (KiCad 7/8).
+- checklist must cover: power sequencing, decoupling, antenna keepout, ESD, audio pop.
+- Do NOT include kicad_netlist inside the JSON — put it only in the KICAD_NETLIST block.
 """
 
 

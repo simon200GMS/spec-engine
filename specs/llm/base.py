@@ -101,6 +101,12 @@ class LLMProvider(ABC):
         data = _extract_json(raw)
         if not isinstance(data, dict) or "pin_assignments" not in data:
             raise LLMError("PCB provider did not return a valid schematic payload.")
+        # Extract KiCad netlist from fenced KICAD_NETLIST block (kept outside JSON
+        # to avoid newline-escaping issues inside a JSON string value).
+        netlist_match = re.search(
+            r"```KICAD_NETLIST\s*([\s\S]*?)```", raw, re.IGNORECASE
+        )
+        data["kicad_netlist"] = netlist_match.group(1).strip() if netlist_match else ""
         return data
 
     def generate_firmware(
