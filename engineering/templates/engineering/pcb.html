@@ -35,7 +35,8 @@
           <span class="meta">Generated {{ schematic_file.uploaded_at|date:"M j, Y g:i A" }}</span>
         </p>
         <div class="toolbar" style="margin-top:10px;">
-          <a class="btn" href="{% url 'engineering:download_kicad_sch' project.pk %}">Open in KiCad (.kicad_sch)</a>
+          <a class="btn" href="{% url 'engineering:download_kicad_pcb' project.pk %}">Download PCB Layout (.kicad_pcb)</a>
+          <a class="btn btn-secondary" href="{% url 'engineering:download_kicad_sch' project.pk %}">Download Schematic (.kicad_sch)</a>
           <a class="btn btn-secondary" href="{% url 'engineering:download_pcb' project.pk %}">Download full JSON</a>
           <form method="post" action="{% url 'engineering:generate_pcb' project.pk %}"
                 style="display:inline;"

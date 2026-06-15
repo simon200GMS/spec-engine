@@ -509,6 +509,23 @@ def download_pcb_netlist(request, pk):
 
 
 @role_required(*WORKSPACE)
+def download_kicad_pcb(request, pk):
+    """Generate and serve a .kicad_pcb layout file — opens in KiCad PCB Editor."""
+    from django.http import HttpResponse
+    project = services.get_project_or_404(request.user, pk)
+    from . import pcb as pcb_service
+    pf, data = pcb_service.get_latest(project)
+    if not data:
+        from django.http import Http404
+        raise Http404
+    pcb_content = pcb_service.build_kicad_pcb(data, project_title=str(project.title))
+    filename = f"{project.title.replace(' ', '_')}_{project.pk}.kicad_pcb"
+    response = HttpResponse(pcb_content, content_type="text/plain; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@role_required(*WORKSPACE)
 def download_kicad_sch(request, pk):
     """Generate and serve a .kicad_sch file that opens directly in KiCad 6-10."""
     from django.http import HttpResponse
