@@ -575,10 +575,12 @@ def enclosure(request, pk):
     has_pcb = data is not None
     _enc_pf, specs = enc_service.get_enclosure_latest(project)
     has_enclosure = specs is not None
+    import json
     ctx.update({
         "has_pcb": has_pcb,
         "specs": specs,
         "has_enclosure": has_enclosure,
+        "specs_json": json.dumps(specs) if specs else "null",
     })
     return render(request, "engineering/enclosure.html", ctx)
 

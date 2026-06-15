@@ -151,38 +151,48 @@
 </div>
 
 {% if has_enclosure %}
+{{ specs_json|json_script:"specs-data" }}
 <script type="module">
 import * as THREE from 'three';
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const canvas = document.getElementById('enc-canvas');
-const status = document.getElementById('viewer-status');
+// ── Load specs from server ────────────────────────────────────────────────
+const specs  = JSON.parse(document.getElementById('specs-data').textContent) || {};
+const W      = specs.width_mm  || 110;
+const D      = specs.depth_mm  || 65;
+const H      = specs.height_mm || 38;
+const WALL   = specs.wall_mm   || 2.5;
+const H2     = H / 2;   // each shell is half the total height
+const GAP    = 10;      // visual gap between the two shells
 
+// Group cutouts by face name
+const byFace = {};
+for (const c of (specs.cutouts || [])) {
+  (byFace[c.face] = byFace[c.face] || []).push(c);
+}
+
+// ── Scene setup ───────────────────────────────────────────────────────────
+const canvas   = document.getElementById('enc-canvas');
+const status   = document.getElementById('viewer-status');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / canvas.clientHeight, 0.1, 2000);
-camera.position.set(180, -120, 160);
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 2, 0.1, 2000);
 camera.up.set(0, 0, 1);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-sun.position.set(200, -150, 250);
+scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(200, -200, 300);
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0x8888ff, 0.4);
-fill.position.set(-100, 100, 50);
-scene.add(fill);
+scene.add(Object.assign(new THREE.DirectionalLight(0x99aaff, 0.4), { position: new THREE.Vector3(-100, 150, 80) }));
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.08;
-controls.target.set(46, 36, 20);
-controls.update();
+controls.dampingFactor = 0.07;
 
 function resize() {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const w = canvas.clientWidth, h = canvas.clientHeight || 420;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -190,60 +200,105 @@ function resize() {
 resize();
 new ResizeObserver(resize).observe(canvas);
 
-const loader = new STLLoader();
-loader.load('{% url "engineering:enclosure_stl" project.pk %}',
-  (geometry) => {
-    status.textContent = 'Interactive — drag to rotate';
-    const pos = geometry.attributes.position;
-    const topIdx = [], botIdx = [];
+// ── Face builder with real holes ──────────────────────────────────────────
+// origin  = world (x,y,z) of the face's (0,0) corner
+// uAxis   = world direction for face's local X (width)
+// vAxis   = world direction for face's local Y (height going up/along face)
+// fw, fh  = face width and height in mm
+// cutouts = list of cutout specs whose x_pct/y_pct reference this face
+function buildFace(origin, uAxis, vAxis, fw, fh, cutouts, mat) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0); shape.lineTo(fw, 0); shape.lineTo(fw, fh); shape.lineTo(0, fh); shape.closePath();
 
-    // Split at bbox midpoint Z
-    geometry.computeBoundingBox();
-    const bbox = geometry.boundingBox;
-    const splitZ = (bbox.min.z + bbox.max.z) / 2;
-
-    for (let i = 0; i < pos.count; i += 3) {
-      const maxZ = Math.max(pos.getZ(i), pos.getZ(i+1), pos.getZ(i+2));
-      (maxZ > splitZ ? topIdx : botIdx).push(i, i+1, i+2);
+  for (const c of (cutouts || [])) {
+    const cx = c.x_pct * fw, cy = c.y_pct * fh;
+    const hole = new THREE.Path();
+    if (c.type === 'circle') {
+      hole.absarc(cx, cy, Math.min(c.width_mm, c.height_mm) / 2, 0, Math.PI * 2, true);
+    } else {
+      const hw = c.width_mm / 2, hh = c.height_mm / 2;
+      hole.moveTo(cx - hw, cy - hh); hole.lineTo(cx + hw, cy - hh);
+      hole.lineTo(cx + hw, cy + hh); hole.lineTo(cx - hw, cy + hh);
+      hole.closePath();
     }
+    shape.holes.push(hole);
+  }
 
-    function makeGeom(indices) {
-      const g = new THREE.BufferGeometry();
-      const verts = new Float32Array(indices.length * 3);
-      indices.forEach((vi, ii) => {
-        verts[ii*3]   = pos.getX(vi);
-        verts[ii*3+1] = pos.getY(vi);
-        verts[ii*3+2] = pos.getZ(vi);
-      });
-      g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-      g.computeVertexNormals();
-      return g;
-    }
+  const geo = new THREE.ShapeGeometry(shape, 32);
 
-    const topMesh = new THREE.Mesh(makeGeom(topIdx),
-      new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 80, specular: 0x223366 }));
-    const botMesh = new THREE.Mesh(makeGeom(botIdx),
-      new THREE.MeshPhongMaterial({ color: 0x22c55e, shininess: 80, specular: 0x114422 }));
-    scene.add(topMesh);
-    scene.add(botMesh);
+  // Remap flat 2D vertices → 3D world space using origin + u + v axes
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i), v = pos.getY(i);
+    pos.setXYZ(i,
+      origin[0] + u * uAxis[0] + v * vAxis[0],
+      origin[1] + u * uAxis[1] + v * vAxis[1],
+      origin[2] + u * uAxis[2] + v * vAxis[2]
+    );
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, mat);
+}
 
-    // Auto-fit camera to bounding box of entire model
-    const box = geometry.boundingBox;
-    const center = new THREE.Vector3();
-    box.getCenter(center);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    const maxDim = Math.max(size.x, size.y, size.z);
-    const dist = maxDim * 1.8;
-    camera.position.set(center.x + dist * 0.8, center.y - dist * 1.1, center.z + dist * 0.7);
-    camera.lookAt(center);
-    controls.target.copy(center);
-    controls.update();
-  },
-  (xhr) => { if (xhr.total) status.textContent = `Loading… ${Math.round(xhr.loaded/xhr.total*100)}%`; },
-  () => { status.textContent = 'Preview unavailable'; }
-);
+// ── Shell builder ─────────────────────────────────────────────────────────
+// isTop=false → bottom shell (open top, USB-C on floor)
+// isTop=true  → top shell   (open bottom, speaker/buttons/mic on faces)
+function buildShell(zBase, isTop, mat) {
+  const grp = new THREE.Group();
+  const Hs  = H2;  // height of this shell
 
+  // Face declarations: [origin, uAxis, vAxis, fw, fh, face_name]
+  // Horizontal (XY plane): u=(1,0,0), v=(0,1,0)
+  // Front wall (y=0):      u=(1,0,0), v=(0,0,1)
+  // Back wall  (y=D):      u=(1,0,0), v=(0,0,1)  placed at y=D
+  // Left wall  (x=0):      u=(0,1,0), v=(0,0,1)
+  // Right wall (x=W):      u=(0,1,0), v=(0,0,1)  placed at x=W
+
+  const faceDefs = [
+    // [origin,         uAxis,    vAxis,    fw,  fh,  face_name,  onlyFor]
+    [[0, 0, zBase],    [1,0,0], [0,1,0],  W,   D,   'bottom',   'bot'],  // floor of bottom shell
+    [[0, 0, zBase+Hs],[1,0,0], [0,1,0],  W,   D,   'top',      'top'],  // ceiling of top shell
+    [[0, 0, zBase],   [1,0,0], [0,0,1],  W,   Hs,  'front',    'both'], // front wall
+    [[0, D, zBase],   [1,0,0], [0,0,1],  W,   Hs,  'back',     'both'], // back wall
+    [[0, 0, zBase],   [0,1,0], [0,0,1],  D,   Hs,  'left',     'both'], // left wall
+    [[W, 0, zBase],   [0,1,0], [0,0,1],  D,   Hs,  'right',    'both'], // right wall
+  ];
+
+  for (const [origin, uAxis, vAxis, fw, fh, faceName, onlyFor] of faceDefs) {
+    if (onlyFor === 'bot' && isTop)  continue;  // top shell has no floor
+    if (onlyFor === 'top' && !isTop) continue;  // bottom shell has no ceiling
+    grp.add(buildFace(origin, uAxis, vAxis, fw, fh, byFace[faceName], mat));
+  }
+
+  // Edge outline for clarity
+  const boxGeo = new THREE.BoxGeometry(W, D, Hs);
+  boxGeo.translate(W/2, D/2, zBase + Hs/2);
+  const edges = new THREE.EdgesGeometry(boxGeo);
+  grp.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff, opacity: 0.25, transparent: true })));
+
+  return grp;
+}
+
+// ── Build both shells ─────────────────────────────────────────────────────
+const matTop = new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 90, specular: 0x334466, side: THREE.DoubleSide });
+const matBot = new THREE.MeshPhongMaterial({ color: 0x22c55e, shininess: 90, specular: 0x224433, side: THREE.DoubleSide });
+
+scene.add(buildShell(0,        false, matBot));   // bottom shell: z=0 → H2
+scene.add(buildShell(H2 + GAP, true,  matTop));  // top shell:    z=H2+GAP → H+GAP
+
+// ── Fit camera ────────────────────────────────────────────────────────────
+const totalH = H + GAP;
+const cx = W / 2, cy = D / 2, cz = totalH / 2;
+const maxDim = Math.max(W, D, totalH);
+camera.position.set(cx + maxDim * 1.4, cy - maxDim * 1.6, cz + maxDim * 0.9);
+camera.lookAt(cx, cy, cz);
+controls.target.set(cx, cy, cz);
+controls.update();
+
+status.textContent = 'Interactive — drag to rotate';
+
+// ── Render loop ───────────────────────────────────────────────────────────
 (function animate() {
   requestAnimationFrame(animate);
   controls.update();
