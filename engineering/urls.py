@@ -30,4 +30,7 @@ urlpatterns = [
 
     path("p/<int:pk>/assistant/", views.assistant, name="assistant"),
     path("p/<int:pk>/assistant/ask/", views.assistant_ask, name="assistant_ask"),
+
+    path("p/<int:pk>/firmware/", views.firmware, name="firmware"),
+    path("p/<int:pk>/firmware/generate/", views.generate_firmware, name="generate_firmware"),
 ]

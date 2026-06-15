@@ -170,11 +170,62 @@ def pm_agent(project, user):
     return body
 
 
+# ---------------------------------------------------------------------------
+# Firmware agent — generate chip-specific firmware from spec + BOM
+# ---------------------------------------------------------------------------
+def firmware_agent(project, user):
+    from engineering.firmware import generate as generate_firmware
+
+    try:
+        pf, mcu_name = generate_firmware(project, user)
+    except RuntimeError as exc:
+        return str(exc)
+
+    from engineering.models import DesignDecision
+    DesignDecision.objects.create(
+        project=project,
+        title=f"AI firmware generated for {mcu_name}",
+        original_value="",
+        new_value=pf.title,
+        reason=(
+            f"SpecForge Firmware Agent generated a complete firmware bundle "
+            f"for the selected MCU ({mcu_name}). Review and adapt before flashing."
+        ),
+        engineer=user,
+    )
+    project.discussions.create(
+        source="ai",
+        body=(
+            f"**Firmware generated for {mcu_name}.**\n\n"
+            f"The AI Firmware Agent has written a complete firmware bundle based on "
+            f"the product spec and BOM. It covers peripheral init (display, audio, "
+            f"power management) and the must-have feature loop.\n\n"
+            f"Download it from the **Files tab** → *{pf.title}*. "
+            f"Open it in your IDE, verify pin assignments against your schematic, "
+            f"then build and flash."
+        ),
+        internal_only=False,
+    )
+    events.emit(
+        Verb.FILE_UPLOADED,
+        project=ensure_project(project),
+        actor_agent=_agent("firmware_agent"),
+        summary=f"Firmware Agent generated firmware for {mcu_name}",
+        target=pf,
+    )
+    return (
+        f"Generated a complete firmware bundle for **{mcu_name}**. "
+        f"The code covers peripheral init, FreeRTOS tasks / main loop, "
+        f"display, audio, and power management. Available on the Files tab."
+    )
+
+
 AGENTS = {
     "compliance": ("Compliance Agent", compliance_agent),
     "sourcing": ("Sourcing Agent", sourcing_agent),
     "dfm": ("DFM Agent", dfm_agent),
     "pm": ("Program-Manager Agent", pm_agent),
+    "firmware": ("Firmware Agent", firmware_agent),
 }
 
 

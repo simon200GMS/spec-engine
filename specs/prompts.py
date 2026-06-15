@@ -106,3 +106,64 @@ def spec_user_prompt(idea: str, qa_pairs: list[tuple[str, str]], volume: int) ->
         "Return the full specification as JSON."
     )
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Firmware generation prompts
+# ---------------------------------------------------------------------------
+FIRMWARE_SYSTEM = """\
+You are a senior embedded firmware engineer. Given a product specification and \
+selected MCU, generate production-quality firmware source code.
+
+Rules:
+- Write real, compilable C (or C++ where appropriate) for the exact MCU and SDK specified.
+- Use the correct SDK/HAL for the MCU family:
+    STM32 → STM32CubeHAL (stm32XXxx_hal.h headers)
+    ESP32 / ESP32-S3 → ESP-IDF (esp_log.h, driver/gpio.h, freertos/, etc.)
+    nRF52840 / nRF52832 → Zephyr RTOS (zephyr/kernel.h, zephyr/device.h, etc.)
+    RP2040 → Pico SDK (pico/stdlib.h, hardware/gpio.h, etc.)
+    Generic / other → bare-metal CMSIS-style C with a main loop.
+- Implement the must-have features from the software requirements.
+- Initialize every peripheral that appears in the hardware requirements or BOM.
+- Include FreeRTOS tasks (or Zephyr threads) where the SW spec calls for it.
+- Add low-power sleep between activity cycles when battery is present.
+- Structure the output as multiple files delimited by:
+    // === FILE: <relative/path/to/file.c> ===
+  Each file starts immediately after its header line.
+- Typical file set: main.c, drivers/<peripheral>.c/h for each major peripheral,
+  app/<feature>.c/h for each must-have feature, CMakeLists.txt or Makefile.
+- Write real code, not pseudocode. Include #include statements, struct definitions,
+  function implementations, and a working main() / app_main() / main_thread().
+- Add brief inline comments only where the intent is non-obvious.
+- Do not add placeholder TODO stubs — implement what you can and omit what cannot
+  be implemented without hardware-specific register maps.
+"""
+
+
+def firmware_user_prompt(
+    mcu_name: str,
+    mcu_family: str,
+    hw_spec: str,
+    sw_spec: str,
+    features: str,
+    bom_summary: str,
+) -> str:
+    return f"""\
+MCU: {mcu_name}
+SDK/HAL family: {mcu_family}
+
+HARDWARE REQUIREMENTS (from product spec):
+{hw_spec}
+
+SOFTWARE REQUIREMENTS (from product spec):
+{sw_spec}
+
+MUST-HAVE FEATURES:
+{features}
+
+BILL OF MATERIALS (peripheral context):
+{bom_summary}
+
+Generate the complete firmware for this product. Output every file delimited by \
+// === FILE: <path> === headers. Start with main.c.
+"""

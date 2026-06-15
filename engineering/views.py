@@ -409,6 +409,46 @@ def assistant_ask(request, pk):
 
 
 # ---------------------------------------------------------------------------
+# AI Firmware generation
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def firmware(request, pk):
+    project, ctx = _project_ctx(request, pk, "firmware")
+    from . import firmware as fw_service
+    latest = fw_service.get_latest(project)
+    mcu = project.components.filter(category=ComponentCategory.MCU).first()
+    mcu_family = fw_service.detect_mcu_family(mcu.display_name) if mcu else None
+    firmware_text = None
+    if latest:
+        try:
+            firmware_text = latest.file.read().decode("utf-8")
+        except Exception:
+            firmware_text = None
+    ctx.update({
+        "firmware_file": latest,
+        "firmware_text": firmware_text,
+        "mcu": mcu,
+        "mcu_family": mcu_family,
+    })
+    return render(request, "engineering/firmware.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def generate_firmware(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    from . import firmware as fw_service
+    try:
+        pf, mcu_name = fw_service.generate(project, request.user)
+        messages.success(request, f"Firmware generated for {mcu_name}. Review and adapt before flashing.")
+    except RuntimeError as exc:
+        messages.error(request, str(exc))
+    return redirect("engineering:firmware", pk=pk)
+
+
+# ---------------------------------------------------------------------------
 # Assignment (managers)
 # ---------------------------------------------------------------------------
 @require_POST

@@ -36,6 +36,27 @@ def _risk_suggest(project):
     return "Risk scan:\n" + "\n".join(f"- {r}" for r in risks)
 
 
+def _firmware_suggest(project):
+    from engineering.firmware import detect_mcu_family
+    from engineering.models import ComponentCategory
+    mcu = project.components.filter(category=ComponentCategory.MCU).first()
+    if not mcu:
+        return "No MCU selected yet. Add a microcontroller on the Hardware tab, then I can generate firmware."
+    from engineering.firmware import detect_mcu_family
+    family = detect_mcu_family(mcu.display_name)
+    existing = project.files.filter(kind="firmware").first()
+    if existing:
+        return (
+            f"Firmware already generated for {mcu.display_name} ({family}). "
+            f"Run again to regenerate with the latest spec and BOM."
+        )
+    return (
+        f"Would generate a complete firmware bundle for **{mcu.display_name}** "
+        f"using the **{family}** SDK — covering peripheral init (display, audio, "
+        f"power management), FreeRTOS tasks, and the must-have feature loop."
+    )
+
+
 def register_all():
     register(AgentSpec("compliance", "Compliance Agent",
                        "Scope required certifications from markets & product class.",
@@ -49,3 +70,6 @@ def register_all():
     register(AgentSpec("pm", "Program-Manager / Risk Agent",
                        "Scan for schedule, sourcing & compliance risks.",
                        _risk_suggest, agents.pm_agent))
+    register(AgentSpec("firmware", "Firmware Agent",
+                       "Generate chip-specific firmware from the product spec and BOM.",
+                       _firmware_suggest, agents.firmware_agent))

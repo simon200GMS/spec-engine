@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Firmware{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>AI-Generated Firmware</h2>
+
+    {% if not mcu %}
+      <div class="card">
+        <p class="empty">
+          No microcontroller selected yet.<br>
+          Go to <a href="{% url 'engineering:hardware' project.pk %}">Hardware</a>
+          and select an MCU — then come back here to generate firmware.
+        </p>
+      </div>
+
+    {% elif firmware_file %}
+      <div class="card" style="margin-bottom:16px;">
+        <p>
+          <strong>{{ firmware_file.title }}</strong><br>
+          <span class="meta">SDK: {{ mcu_family }} &middot; Generated {{ firmware_file.uploaded_at|date:"M j, Y g:i A" }}</span>
+        </p>
+        <div class="toolbar" style="margin-top:10px;">
+          <a class="btn" href="{{ firmware_file.file.url }}" download>Download firmware bundle</a>
+          <form method="post" action="{% url 'engineering:generate_firmware' project.pk %}"
+                style="display:inline;" onsubmit="return confirm('Regenerate firmware? The existing file will be replaced.');">
+            {% csrf_token %}
+            <button class="btn btn-secondary" type="submit">Regenerate</button>
+          </form>
+        </div>
+      </div>
+
+      {% if firmware_text %}
+        <div class="card" style="padding:0;">
+          <pre style="margin:0;padding:16px 20px;overflow-x:auto;font-size:12px;line-height:1.55;max-height:680px;overflow-y:auto;"><code>{{ firmware_text }}</code></pre>
+        </div>
+      {% endif %}
+
+    {% else %}
+      <div class="card">
+        <p>
+          MCU detected: <strong>{{ mcu.display_name }}</strong><br>
+          <span class="meta">SDK: {{ mcu_family }}</span>
+        </p>
+        <p>
+          The AI Firmware Agent will read your product spec (hardware requirements,
+          software requirements, and must-have features) plus the BOM and generate
+          a complete, chip-specific firmware bundle — <code>main.c</code>, peripheral
+          drivers, and a <code>CMakeLists.txt</code> or <code>Makefile</code>.
+        </p>
+        <p class="help">
+          Verify pin assignments against your schematic before flashing.
+          Use the AI Assistant tab to refine specific subsystems after generation.
+        </p>
+        <form method="post" action="{% url 'engineering:generate_firmware' project.pk %}">
+          {% csrf_token %}
+          <button class="btn" type="submit">Generate firmware</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="card">
+      <h3>How it works</h3>
+      <ol style="padding-left:18px;line-height:1.8;">
+        <li>Select an MCU on the <a href="{% url 'engineering:hardware' project.pk %}">Hardware</a> tab.</li>
+        <li>Click <strong>Generate firmware</strong> — the AI reads your spec and BOM.</li>
+        <li>Download the firmware bundle and open it in your IDE.</li>
+        <li>Adjust pin numbers to match your schematic.</li>
+        <li>Build, flash, and iterate.</li>
+      </ol>
+
+      <h3 style="margin-top:16px;">What is generated</h3>
+      <ul style="padding-left:18px;line-height:1.8;">
+        <li><code>main.c</code> — boot, peripheral init, task launch</li>
+        <li><code>display.c/h</code> — SPI display driver (ILI9341 / ST7789)</li>
+        <li><code>audio.c/h</code> — I²S audio output driver</li>
+        <li><code>power.c/h</code> — ADC battery monitor + sleep</li>
+        <li><code>ble.c/h</code> — BLE stack init (if wireless in spec)</li>
+        <li><code>app/activity.c/h</code> — main application loop</li>
+        <li><code>CMakeLists.txt</code> or <code>Makefile</code></li>
+      </ul>
+
+      <h3 style="margin-top:16px;">After generating</h3>
+      <p class="help">
+        Use the <a href="{% url 'engineering:assistant' project.pk %}">AI Assistant</a>
+        to ask for changes — e.g. "add low-power sleep between audio clips" or
+        "add a menu system with 4 options". The assistant reads your existing firmware
+        context and extends it.
+      </p>
+    </div>
+
+    {% if firmware_file %}
+      <div class="card" style="margin-top:12px;">
+        <h3>Refine with AI</h3>
+        <p class="help">
+          Ask the AI Assistant to extend or modify the generated firmware.
+        </p>
+        <a class="btn" href="{% url 'engineering:assistant' project.pk %}">Open AI Assistant</a>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

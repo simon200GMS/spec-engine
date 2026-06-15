@@ -72,6 +72,32 @@ class LLMProvider(ABC):
             raise LLMError("Provider did not return a valid specification payload.")
         return data
 
+    def generate_firmware(
+        self,
+        mcu_name: str,
+        mcu_family: str,
+        hw_spec: str,
+        sw_spec: str,
+        features: str,
+        bom_summary: str,
+    ) -> str:
+        """Generate firmware source code for the selected MCU.
+
+        Returns a multi-file firmware bundle as a single annotated text:
+        each file is delimited by '// === FILE: <path> ===' headers so it can
+        be split and saved individually by the caller.
+        """
+        system = prompts.FIRMWARE_SYSTEM
+        user = prompts.firmware_user_prompt(
+            mcu_name=mcu_name,
+            mcu_family=mcu_family,
+            hw_spec=hw_spec,
+            sw_spec=sw_spec,
+            features=features,
+            bom_summary=bom_summary,
+        )
+        return self.complete(system=system, user=user, max_tokens=6000)
+
 
 def _extract_json(text: str) -> dict:
     """Best-effort parse of a JSON object from a model response.
