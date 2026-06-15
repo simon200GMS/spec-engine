@@ -494,7 +494,7 @@ def download_pcb(request, pk):
 
 @role_required(*WORKSPACE)
 def download_pcb_netlist(request, pk):
-    """Serve only the KiCad .net S-expression so KiCad can import it directly."""
+    """Serve only the KiCad .net S-expression."""
     from django.http import HttpResponse
     project = services.get_project_or_404(request.user, pk)
     from . import pcb as pcb_service
@@ -504,6 +504,23 @@ def download_pcb_netlist(request, pk):
         raise Http404
     filename = f"pcb_{project.pk}.net"
     response = HttpResponse(data["kicad_netlist"], content_type="text/plain; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@role_required(*WORKSPACE)
+def download_kicad_sch(request, pk):
+    """Generate and serve a .kicad_sch file that opens directly in KiCad 6-10."""
+    from django.http import HttpResponse
+    project = services.get_project_or_404(request.user, pk)
+    from . import pcb as pcb_service
+    pf, data = pcb_service.get_latest(project)
+    if not data:
+        from django.http import Http404
+        raise Http404
+    sch_content = pcb_service.build_kicad_sch(data, project_title=str(project.title))
+    filename = f"{project.title.replace(' ', '_')}_{project.pk}.kicad_sch"
+    response = HttpResponse(sch_content, content_type="text/plain; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
