@@ -471,6 +471,8 @@ def pcb(request, pk):
 @require_POST
 @role_required("can_engineer", "is_admin")
 def generate_pcb(request, pk):
+    import logging
+    logger = logging.getLogger(__name__)
     project = services.get_project_or_404(request.user, pk)
     if not services.can_edit(request.user, project):
         raise PermissionDenied
@@ -479,8 +481,9 @@ def generate_pcb(request, pk):
         pf, data = pcb_service.generate(project, request.user)
         pin_count = len(data.get("pin_assignments", []))
         messages.success(request, f"PCB schematic generated: {pin_count} pin assignments + KiCad netlist.")
-    except RuntimeError as exc:
-        messages.error(request, str(exc))
+    except Exception as exc:
+        logger.exception("PCB generation failed for project %s", pk)
+        messages.error(request, f"PCB generation failed: {exc}")
     return redirect("engineering:pcb", pk=pk)
 
 
