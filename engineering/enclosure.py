@@ -247,54 +247,105 @@ def _rect_hole(tris: list, x0, y0, z0, x1, y1, z1):
         _pack_tri(tris, p1, p2, p3)
 
 
-def build_enclosure_stl() -> bytes:
-    """Generate a binary STL showing both shells as hollow boxes for 3D preview.
+def _shell_tris(tris: list, x0, y0, z0, x1, y1, z1, wall: float, open_face: str = "top"):
+    """Generate triangles for a hollow shell (open box — 5 outer faces + 4 inner wall faces).
 
-    Returns raw STL bytes ready to serve directly to Three.js STLLoader.
-    The top shell sits above the bottom shell with a small gap.
+    open_face: 'top' = open at z1 (bottom shell, open cavity faces up)
+               'bottom' = open at z0 (top shell, open cavity faces down)
+    """
+    W, D, H = x1 - x0, y1 - y0, z1 - z0
+    w = wall
+
+    def v(x, y, z):
+        return _v(x0 + x, y0 + y, z0 + z)
+
+    def tri(p1, p2, p3):
+        _pack_tri(tris, p1, p2, p3)
+
+    if open_face == "top":
+        # Outer faces: bottom + 4 sides (no top face)
+        # Bottom
+        tri(v(0,0,0), v(W,0,0), v(W,D,0))
+        tri(v(0,0,0), v(W,D,0), v(0,D,0))
+        # Front -Y
+        tri(v(0,0,0), v(W,0,H), v(W,0,0))
+        tri(v(0,0,0), v(0,0,H), v(W,0,H))
+        # Back +Y
+        tri(v(0,D,0), v(W,D,0), v(W,D,H))
+        tri(v(0,D,0), v(W,D,H), v(0,D,H))
+        # Left -X
+        tri(v(0,0,0), v(0,D,0), v(0,D,H))
+        tri(v(0,0,0), v(0,D,H), v(0,0,H))
+        # Right +X
+        tri(v(W,0,0), v(W,0,H), v(W,D,H))
+        tri(v(W,0,0), v(W,D,H), v(W,D,0))
+        # Inner top rim (the ledge at top opening — 4 thin rects)
+        tri(v(w,w,H), v(W-w,w,H), v(W-w,D-w,H))
+        tri(v(w,w,H), v(W-w,D-w,H), v(w,D-w,H))
+        # Inner walls (4 faces facing inward)
+        tri(v(w,w,w), v(W-w,w,H), v(w,w,H))
+        tri(v(w,w,w), v(W-w,w,w), v(W-w,w,H))
+        tri(v(W-w,w,w), v(W-w,D-w,H), v(W-w,w,H))
+        tri(v(W-w,w,w), v(W-w,D-w,w), v(W-w,D-w,H))
+        tri(v(W-w,D-w,w), v(w,D-w,H), v(W-w,D-w,H))
+        tri(v(W-w,D-w,w), v(w,D-w,w), v(w,D-w,H))
+        tri(v(w,D-w,w), v(w,w,H), v(w,D-w,H))
+        tri(v(w,D-w,w), v(w,w,w), v(w,w,H))
+        # Inner bottom
+        tri(v(w,w,w), v(W-w,D-w,w), v(W-w,w,w))
+        tri(v(w,w,w), v(w,D-w,w), v(W-w,D-w,w))
+    else:
+        # open_face == 'bottom' — top shell, open at z0
+        # Top
+        tri(v(0,0,H), v(W,D,H), v(W,0,H))
+        tri(v(0,0,H), v(0,D,H), v(W,D,H))
+        # Front
+        tri(v(0,0,0), v(W,0,0), v(W,0,H))
+        tri(v(0,0,0), v(W,0,H), v(0,0,H))
+        # Back
+        tri(v(0,D,0), v(W,D,H), v(W,D,0))
+        tri(v(0,D,0), v(0,D,H), v(W,D,H))
+        # Left
+        tri(v(0,0,0), v(0,0,H), v(0,D,H))
+        tri(v(0,0,0), v(0,D,H), v(0,D,0))
+        # Right
+        tri(v(W,0,0), v(W,D,H), v(W,0,H))
+        tri(v(W,0,0), v(W,D,0), v(W,D,H))
+        # Inner bottom rim
+        tri(v(w,w,0), v(W-w,D-w,0), v(W-w,w,0))
+        tri(v(w,w,0), v(w,D-w,0), v(W-w,D-w,0))
+        # Inner walls
+        tri(v(w,w,w), v(W-w,w,H-w), v(w,w,H-w))
+        tri(v(w,w,w), v(W-w,w,w), v(W-w,w,H-w))
+        tri(v(W-w,w,w), v(W-w,w,H-w), v(W-w,D-w,H-w))
+        tri(v(W-w,w,w), v(W-w,D-w,H-w), v(W-w,D-w,w))
+        tri(v(W-w,D-w,w), v(W-w,D-w,H-w), v(w,D-w,H-w))
+        tri(v(W-w,D-w,w), v(w,D-w,H-w), v(w,D-w,w))
+        tri(v(w,D-w,w), v(w,D-w,H-w), v(w,w,H-w))
+        tri(v(w,D-w,w), v(w,w,H-w), v(w,w,w))
+        # Inner top
+        tri(v(w,w,H-w), v(W-w,w,H-w), v(W-w,D-w,H-w))
+        tri(v(w,w,H-w), v(W-w,D-w,H-w), v(w,D-w,H-w))
+
+
+def build_enclosure_stl() -> bytes:
+    """Generate a binary STL showing both shells as hollow open boxes for 3D preview.
+
+    Bottom shell (green) has open top cavity facing up.
+    Top shell (blue) has open bottom cavity facing down, placed above with a gap.
+    Returns raw STL bytes ready for Three.js STLLoader.
     """
     W, D, H_HALF, WALL = 92.0, 72.0, 14.0, 2.5
-    GAP = 4.0  # gap between shells in the preview
+    GAP = 8.0
 
     tris: list = []
 
-    # ── Bottom shell ─────────────────────────────────────────────
-    bz0, bz1 = 0.0, H_HALF
-    _box_tris(tris, 0, 0, bz0, W, D, bz1)          # outer
-    _rect_hole(tris, WALL, WALL, WALL, W-WALL, D-WALL, bz1)  # inner cavity
+    # Bottom shell — open top (cavity visible)
+    _shell_tris(tris, 0, 0, 0, W, D, H_HALF, WALL, open_face="top")
 
-    # USB-C slot cutout on front face (y=0 face)
-    ux0, ux1 = W/2 - 6, W/2 + 6
-    uz0, uz1 = H_HALF/2 - 2, H_HALF/2 + 2
-    _box_tris(tris, ux0, 0, uz0, ux1, WALL, uz1)   # fill slot with inward faces
-    _rect_hole(tris, ux0, 0, uz0, ux1, WALL, uz1)
-
-    # ── Top shell (placed above, separated by GAP) ────────────────
-    tz0 = bz1 + GAP
-    tz1 = tz0 + H_HALF
-    _box_tris(tris, 0, 0, tz0, W, D, tz1)          # outer
-    _rect_hole(tris, WALL, WALL, tz0, W-WALL, D-WALL, tz1 - WALL)  # inner cavity
-
-    # OLED window — rectangular cutout on top face
-    ox0, ox1 = W/2 - 16, W/2 + 16
-    oy0, oy1 = D*0.6 - 12, D*0.6 + 12
-    _box_tris(tris, ox0, oy0, tz1 - WALL, ox1, oy1, tz1)
-    _rect_hole(tris, ox0, oy0, tz1 - WALL, ox1, oy1, tz1)
-
-    # 4 LED holes row
-    for i in range(4):
-        lx = W/2 - 18 + i*12
-        ly = D*0.55 - 2.5
-        _box_tris(tris, lx, ly, tz1-WALL, lx+5, ly+5, tz1)
-        _rect_hole(tris, lx, ly, tz1-WALL, lx+5, ly+5, tz1)
-
-    # 12 button holes (3 cols × 4 rows)
-    for col in range(3):
-        for row in range(4):
-            bx = W/2 - 12 + col*12 - 4
-            by = 12 + row*10 - 4
-            _box_tris(tris, bx, by, tz1-WALL, bx+8, by+8, tz1)
-            _rect_hole(tris, bx, by, tz1-WALL, bx+8, by+8, tz1)
+    # Top shell — open bottom, placed above with gap
+    tz0 = H_HALF + GAP
+    _shell_tris(tris, 0, 0, tz0, W, D, tz0 + H_HALF, WALL, open_face="bottom")
 
     # ── Pack binary STL ──────────────────────────────────────────
     header = b"SpecForge AI Enclosure Preview".ljust(80, b"\x00")
@@ -305,7 +356,7 @@ def build_enclosure_stl() -> bytes:
         body += struct.pack("<fff", *p1)
         body += struct.pack("<fff", *p2)
         body += struct.pack("<fff", *p3)
-        body += b"\x00\x00"   # attribute byte count
+        body += b"\x00\x00"
     return header + count + bytes(body)
 
 

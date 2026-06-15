@@ -174,10 +174,13 @@ loader.load('{% url "engineering:enclosure_stl" project.pk %}',
     status.textContent = 'Interactive — drag to rotate';
     const pos = geometry.attributes.position;
     const topIdx = [], botIdx = [];
+
+    // Bottom shell Z is 0–14, top shell Z is 22–36 — split on Z > 18
     for (let i = 0; i < pos.count; i += 3) {
       const maxZ = Math.max(pos.getZ(i), pos.getZ(i+1), pos.getZ(i+2));
-      (maxZ > 20 ? topIdx : botIdx).push(i, i+1, i+2);
+      (maxZ > 18 ? topIdx : botIdx).push(i, i+1, i+2);
     }
+
     function makeGeom(indices) {
       const g = new THREE.BufferGeometry();
       const verts = new Float32Array(indices.length * 3);
@@ -190,10 +193,27 @@ loader.load('{% url "engineering:enclosure_stl" project.pk %}',
       g.computeVertexNormals();
       return g;
     }
-    scene.add(new THREE.Mesh(makeGeom(topIdx),
-      new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 80, specular: 0x223366 })));
-    scene.add(new THREE.Mesh(makeGeom(botIdx),
-      new THREE.MeshPhongMaterial({ color: 0x22c55e, shininess: 80, specular: 0x114422 })));
+
+    const topMesh = new THREE.Mesh(makeGeom(topIdx),
+      new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 80, specular: 0x223366 }));
+    const botMesh = new THREE.Mesh(makeGeom(botIdx),
+      new THREE.MeshPhongMaterial({ color: 0x22c55e, shininess: 80, specular: 0x114422 }));
+    scene.add(topMesh);
+    scene.add(botMesh);
+
+    // Auto-fit camera to bounding box of entire model
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const dist = maxDim * 1.8;
+    camera.position.set(center.x + dist * 0.8, center.y - dist * 1.1, center.z + dist * 0.7);
+    camera.lookAt(center);
+    controls.target.copy(center);
+    controls.update();
   },
   (xhr) => { if (xhr.total) status.textContent = `Loading… ${Math.round(xhr.loaded/xhr.total*100)}%`; },
   () => { status.textContent = 'Preview unavailable'; }
