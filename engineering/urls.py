@@ -37,4 +37,5 @@ urlpatterns = [
     path("p/<int:pk>/pcb/", views.pcb, name="pcb"),
     path("p/<int:pk>/pcb/generate/", views.generate_pcb, name="generate_pcb"),
     path("p/<int:pk>/pcb/download/", views.download_pcb, name="download_pcb"),
+    path("p/<int:pk>/pcb/download/netlist/", views.download_pcb_netlist, name="download_pcb_netlist"),
 ]

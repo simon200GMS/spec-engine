@@ -476,7 +476,7 @@ def pcb(request, pk):
 
 @role_required(*WORKSPACE)
 def download_pcb(request, pk):
-    """Serve the PCB schematic JSON directly so Railway media URLs aren't needed."""
+    """Serve the PCB schematic JSON package."""
     import json as _json
     from django.http import HttpResponse
     project = services.get_project_or_404(request.user, pk)
@@ -488,6 +488,22 @@ def download_pcb(request, pk):
     filename = f"pcb_schematic_{project.pk}.json"
     content = _json.dumps(data, indent=2)
     response = HttpResponse(content, content_type="application/json")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@role_required(*WORKSPACE)
+def download_pcb_netlist(request, pk):
+    """Serve only the KiCad .net S-expression so KiCad can import it directly."""
+    from django.http import HttpResponse
+    project = services.get_project_or_404(request.user, pk)
+    from . import pcb as pcb_service
+    pf, data = pcb_service.get_latest(project)
+    if not data or not data.get("kicad_netlist"):
+        from django.http import Http404
+        raise Http404
+    filename = f"pcb_{project.pk}.net"
+    response = HttpResponse(data["kicad_netlist"], content_type="text/plain; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
