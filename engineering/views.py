@@ -573,18 +573,32 @@ def enclosure(request, pk):
     from . import enclosure as enc_service
     _pf, data = pcb_service.get_latest(project)
     has_pcb = data is not None
-    scad_preview = None
-    if has_pcb:
-        try:
-            scad = enc_service.build_enclosure_scad(data, project_title=str(project.title))
-            scad_preview = "\n".join(scad.splitlines()[:50])
-        except Exception:
-            scad_preview = None
+    _enc_pf, specs = enc_service.get_enclosure_latest(project)
+    has_enclosure = specs is not None
     ctx.update({
         "has_pcb": has_pcb,
-        "scad_preview": scad_preview,
+        "specs": specs,
+        "has_enclosure": has_enclosure,
     })
     return render(request, "engineering/enclosure.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def generate_enclosure(request, pk):
+    import logging
+    from . import enclosure as enc_service
+    logger = logging.getLogger(__name__)
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        pf, specs = enc_service.generate(project, request.user)
+        messages.success(request, f"Enclosure generated: {specs.get('width_mm')}×{specs.get('depth_mm')}×{specs.get('height_mm')}mm with {len(specs.get('cutouts',[]))} cutouts.")
+    except Exception as exc:
+        logger.exception("Enclosure generation failed for project %s", pk)
+        messages.error(request, f"Enclosure generation failed: {exc}")
+    return redirect("engineering:enclosure", pk=pk)
 
 
 @role_required(*WORKSPACE)
@@ -609,8 +623,9 @@ def enclosure_stl(request, pk):
     """Serve binary STL for in-browser Three.js 3D preview."""
     from django.http import HttpResponse
     from . import enclosure as enc_service
-    services.get_project_or_404(request.user, pk)
-    stl_bytes = enc_service.build_enclosure_stl()
+    project = services.get_project_or_404(request.user, pk)
+    _pf, specs = enc_service.get_enclosure_latest(project)
+    stl_bytes = enc_service.build_enclosure_stl(specs or {})
     response = HttpResponse(stl_bytes, content_type="application/octet-stream")
     response["Content-Disposition"] = 'inline; filename="enclosure_preview.stl"'
     return response

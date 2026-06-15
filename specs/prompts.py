@@ -241,6 +241,45 @@ Generate the complete PCB design package as JSON.
 """
 
 
+ENCLOSURE_SYSTEM = """You are a mechanical design engineer. Return ONLY valid JSON — no markdown, no explanation.
+Generate enclosure specifications for a physical product prototype.
+The JSON must have these exact keys:
+{
+  "shape": "handheld" | "box" | "wearable" | "cylindrical",
+  "width_mm": number,
+  "depth_mm": number,
+  "height_mm": number,
+  "wall_mm": number,
+  "description": "one sentence describing the enclosure",
+  "cutouts": [
+    {
+      "name": "descriptive name",
+      "face": "top" | "front" | "back" | "left" | "right" | "bottom",
+      "type": "rect" | "circle" | "grille",
+      "x_pct": 0.0-1.0,
+      "y_pct": 0.0-1.0,
+      "width_mm": number,
+      "height_mm": number,
+      "notes": "brief note"
+    }
+  ],
+  "print_notes": "one sentence about printing/material recommendations"
+}
+Cutouts: x_pct and y_pct are centre position as fraction of that face's dimensions (0=left/bottom, 1=right/top).
+Max 8 cutouts. All dimensions in mm. wall_mm between 1.5 and 3.5."""
+
+
+def enclosure_user_prompt(product_idea: str, product_spec: str, components_list: str) -> str:
+    return (
+        f"Product idea: {product_idea}\n\n"
+        f"Spec summary: {product_spec}\n\n"
+        f"Selected components: {components_list}\n\n"
+        "Generate a 3D printable two-part enclosure (top shell + bottom shell) sized for this product. "
+        "The PCB is approximately 80x60mm and must fit inside. "
+        "Design cutouts appropriate for this specific product's inputs and outputs."
+    )
+
+
 def firmware_user_prompt(
     mcu_name: str,
     mcu_family: str,

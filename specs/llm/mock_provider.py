@@ -144,6 +144,27 @@ class MockProvider(LLMProvider):
         """Return a realistic mock PCB design package for an ESP32-S3 product."""
         return _mock_esp32s3_pcb(mcu_name)
 
+    def generate_enclosure(self, product_idea: str, product_spec: str, components_list: str) -> dict:
+        return {
+            "shape": "handheld",
+            "width_mm": 110,
+            "depth_mm": 65,
+            "height_mm": 38,
+            "wall_mm": 2.5,
+            "description": "Handheld elongated enclosure with mic at top and speaker grille on front face.",
+            "cutouts": [
+                {"name": "Microphone hole", "face": "top", "type": "circle", "x_pct": 0.5, "y_pct": 0.5, "width_mm": 8, "height_mm": 8, "notes": "Electret mic opening"},
+                {"name": "Speaker grille", "face": "front", "type": "grille", "x_pct": 0.5, "y_pct": 0.6, "width_mm": 50, "height_mm": 20, "notes": "4x8 array of 2mm holes"},
+                {"name": "Effect button 1", "face": "front", "type": "circle", "x_pct": 0.2, "y_pct": 0.2, "width_mm": 10, "height_mm": 10, "notes": "Pitch down"},
+                {"name": "Effect button 2", "face": "front", "type": "circle", "x_pct": 0.4, "y_pct": 0.2, "width_mm": 10, "height_mm": 10, "notes": "Robot voice"},
+                {"name": "Effect button 3", "face": "front", "type": "circle", "x_pct": 0.6, "y_pct": 0.2, "width_mm": 10, "height_mm": 10, "notes": "Echo"},
+                {"name": "Effect button 4", "face": "front", "type": "circle", "x_pct": 0.8, "y_pct": 0.2, "width_mm": 10, "height_mm": 10, "notes": "Pitch up"},
+                {"name": "LED row", "face": "front", "type": "rect", "x_pct": 0.5, "y_pct": 0.85, "width_mm": 40, "height_mm": 5, "notes": "4x LED indicators"},
+                {"name": "USB-C charging", "face": "bottom", "type": "rect", "x_pct": 0.5, "y_pct": 0.5, "width_mm": 12, "height_mm": 4, "notes": "Charging port"}
+            ],
+            "print_notes": "Print in bright ABS or PETG; apply smooth finish to grip area."
+        }
+
     def generate_firmware(
         self,
         mcu_name: str,

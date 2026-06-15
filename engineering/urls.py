@@ -42,6 +42,7 @@ urlpatterns = [
     path("p/<int:pk>/pcb/download/kicad-pcb/", views.download_kicad_pcb, name="download_kicad_pcb"),
 
     path("p/<int:pk>/enclosure/", views.enclosure, name="enclosure"),
+    path("p/<int:pk>/enclosure/generate/", views.generate_enclosure, name="generate_enclosure"),
     path("p/<int:pk>/enclosure/download/", views.download_enclosure, name="download_enclosure"),
     path("p/<int:pk>/enclosure/stl/", views.enclosure_stl, name="enclosure_stl"),
 ]

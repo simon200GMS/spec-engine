@@ -121,6 +121,12 @@ class LLMProvider(ABC):
             data["kicad_netlist"] = ""
         return data
 
+    def generate_enclosure(self, product_idea: str, product_spec: str, components_list: str) -> dict:
+        from specs.prompts import ENCLOSURE_SYSTEM, enclosure_user_prompt
+        user = enclosure_user_prompt(product_idea, product_spec, components_list)
+        text = self.complete(system=ENCLOSURE_SYSTEM, user=user, max_tokens=1500)
+        return _extract_json(text)
+
     def generate_firmware(
         self,
         mcu_name: str,

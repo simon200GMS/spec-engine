@@ -19,13 +19,19 @@
   <div>
     <h2>3D Printable Enclosure</h2>
 
-    {% if not has_pcb %}
+    {% if not has_enclosure %}
       <div class="card">
-        <p class="empty">
-          No PCB schematic found yet.<br>
-          Go to the <a href="{% url 'engineering:pcb' project.pk %}">PCB</a> tab and
-          generate a schematic first — then come back here to download your enclosure.
+        <p><strong>{{ project.title }}</strong></p>
+        <p class="help">
+          No enclosure generated yet. Click the button below to generate a 3D printable
+          enclosure design tailored to your product's components and specifications.
         </p>
+        {% if can_edit %}
+        <form method="post" action="{% url 'engineering:generate_enclosure' project.pk %}">
+          {% csrf_token %}
+          <button class="btn" type="submit">Generate Enclosure</button>
+        </form>
+        {% endif %}
       </div>
 
     {% else %}
@@ -39,17 +45,23 @@
         </div>
         <canvas id="enc-canvas" style="width:100%;height:420px;display:block;background:linear-gradient(160deg,#1a1a2e 0%,#16213e 100%);cursor:grab;"></canvas>
         <div style="padding:8px 16px;border-top:1px solid var(--border,#e5e7eb);display:flex;gap:8px;align-items:center;">
-          <span class="meta" style="font-size:12px;">🟦 Top shell &nbsp;|&nbsp; 🟩 Bottom shell &nbsp;|&nbsp; 92×72×28 mm</span>
+          <span class="meta" style="font-size:12px;">🟦 Top shell &nbsp;|&nbsp; 🟩 Bottom shell &nbsp;|&nbsp; {{ specs.width_mm }}×{{ specs.depth_mm }}×{{ specs.height_mm }} mm</span>
         </div>
       </div>
 
       <div class="card" style="margin-bottom:16px;">
         <p>
           <strong>Enclosure ready for {{ project.title }}</strong><br>
-          <span class="meta">OpenSCAD · 92&times;72&times;28 mm · Two-part snap-fit · PLA / PETG</span>
+          <span class="meta">{{ specs.description }}</span>
         </p>
-        <div class="toolbar" style="margin-top:10px;">
+        <div class="toolbar" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
           <a class="btn" href="{% url 'engineering:download_enclosure' project.pk %}">Download .scad file</a>
+          {% if can_edit %}
+          <form method="post" action="{% url 'engineering:generate_enclosure' project.pk %}" style="margin:0;">
+            {% csrf_token %}
+            <button class="btn btn-secondary" type="submit">Regenerate</button>
+          </form>
+          {% endif %}
         </div>
       </div>
 
@@ -57,31 +69,41 @@
         <h3>Enclosure Specifications</h3>
         <table style="width:100%;border-collapse:collapse;font-size:14px;">
           <tbody>
-            <tr><td style="padding:5px 8px;font-weight:600;width:42%;">External dimensions</td><td style="padding:5px 8px;">92 &times; 72 &times; 28 mm</td></tr>
-            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Wall thickness</td><td style="padding:5px 8px;">2.5 mm</td></tr>
-            <tr><td style="padding:5px 8px;font-weight:600;">PCB clearance</td><td style="padding:5px 8px;">80 &times; 60 mm internal cavity, 3 mm mounting posts</td></tr>
-            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Corner radius</td><td style="padding:5px 8px;">4 mm (all external edges)</td></tr>
-            <tr><td style="padding:5px 8px;font-weight:600;">OLED window</td><td style="padding:5px 8px;">32 &times; 24 mm, centred top-third</td></tr>
-            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Button holes</td><td style="padding:5px 8px;">12 &times; 8 mm dia. (3-col &times; 4-row grid)</td></tr>
-            <tr><td style="padding:5px 8px;font-weight:600;">LED holes</td><td style="padding:5px 8px;">4 &times; 5 mm dia., row above buttons</td></tr>
-            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Speaker grille</td><td style="padding:5px 8px;">4 &times; 3 array of 1.5 mm holes, top-right</td></tr>
-            <tr><td style="padding:5px 8px;font-weight:600;">USB-C slot</td><td style="padding:5px 8px;">12 &times; 4 mm, bottom edge centre</td></tr>
-            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Mounting posts</td><td style="padding:5px 8px;">4 &times; M2.5, 3 mm tall, at PCB corners (4 mm inset)</td></tr>
-            <tr><td style="padding:5px 8px;font-weight:600;">Screw holes</td><td style="padding:5px 8px;">4 &times; M3, 3 mm from each corner</td></tr>
-            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Snap-fit tabs</td><td style="padding:5px 8px;">3 per long side (top + bottom shells mate)</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;width:42%;">Shape</td><td style="padding:5px 8px;">{{ specs.shape|capfirst }}</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">External dimensions</td><td style="padding:5px 8px;">{{ specs.width_mm }} &times; {{ specs.depth_mm }} &times; {{ specs.height_mm }} mm</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;">Wall thickness</td><td style="padding:5px 8px;">{{ specs.wall_mm }} mm</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Description</td><td style="padding:5px 8px;">{{ specs.description }}</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;">Print notes</td><td style="padding:5px 8px;">{{ specs.print_notes }}</td></tr>
           </tbody>
         </table>
+
+        {% if specs.cutouts %}
+        <h4 style="margin:16px 0 8px;">Cutouts</h4>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <thead>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.05));">
+              <th style="padding:5px 8px;text-align:left;font-weight:600;">Name</th>
+              <th style="padding:5px 8px;text-align:left;font-weight:600;">Face</th>
+              <th style="padding:5px 8px;text-align:left;font-weight:600;">Type</th>
+              <th style="padding:5px 8px;text-align:left;font-weight:600;">Size (mm)</th>
+              <th style="padding:5px 8px;text-align:left;font-weight:600;">Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in specs.cutouts %}
+            <tr {% if forloop.even %}style="background:var(--row-alt,rgba(0,0,0,.03));"{% endif %}>
+              <td style="padding:5px 8px;">{{ c.name }}</td>
+              <td style="padding:5px 8px;">{{ c.face }}</td>
+              <td style="padding:5px 8px;">{{ c.type }}</td>
+              <td style="padding:5px 8px;">{{ c.width_mm }}&times;{{ c.height_mm }}</td>
+              <td style="padding:5px 8px;color:var(--text-muted,#666);">{{ c.notes }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
       </div>
 
-      {% if scad_preview %}
-        <div class="card" style="padding:0;">
-          <div style="padding:12px 16px 8px;border-bottom:1px solid var(--border,#e5e7eb);">
-            <strong style="font-size:13px;">OpenSCAD preview</strong>
-            <span class="meta" style="margin-left:8px;">(first 50 lines)</span>
-          </div>
-          <pre style="margin:0;padding:16px 20px;overflow-x:auto;font-size:12px;line-height:1.55;max-height:480px;overflow-y:auto;"><code>{{ scad_preview }}</code></pre>
-        </div>
-      {% endif %}
     {% endif %}
   </div>
 
@@ -128,7 +150,7 @@
   </div>
 </div>
 
-{% if has_pcb %}
+{% if has_enclosure %}
 <script type="module">
 import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
@@ -175,10 +197,14 @@ loader.load('{% url "engineering:enclosure_stl" project.pk %}',
     const pos = geometry.attributes.position;
     const topIdx = [], botIdx = [];
 
-    // Bottom shell Z is 0–14, top shell Z is 22–36 — split on Z > 18
+    // Split at bbox midpoint Z
+    geometry.computeBoundingBox();
+    const bbox = geometry.boundingBox;
+    const splitZ = (bbox.min.z + bbox.max.z) / 2;
+
     for (let i = 0; i < pos.count; i += 3) {
       const maxZ = Math.max(pos.getZ(i), pos.getZ(i+1), pos.getZ(i+2));
-      (maxZ > 18 ? topIdx : botIdx).push(i, i+1, i+2);
+      (maxZ > splitZ ? topIdx : botIdx).push(i, i+1, i+2);
     }
 
     function makeGeom(indices) {
@@ -202,7 +228,6 @@ loader.load('{% url "engineering:enclosure_stl" project.pk %}',
     scene.add(botMesh);
 
     // Auto-fit camera to bounding box of entire model
-    geometry.computeBoundingBox();
     const box = geometry.boundingBox;
     const center = new THREE.Vector3();
     box.getCenter(center);
