@@ -18,6 +18,9 @@ Enclosure specifications:
 
 from __future__ import annotations
 
+import math
+import struct
+
 from .pcb import get_latest as _pcb_get_latest
 
 
@@ -187,6 +190,123 @@ def build_enclosure_scad(data: dict, project_title: str) -> str:
     ]
 
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Binary STL generator — for in-browser 3D preview via Three.js
+# ---------------------------------------------------------------------------
+
+def _v(x, y, z):
+    return (float(x), float(y), float(z))
+
+
+def _normal(p1, p2, p3):
+    ax, ay, az = p2[0]-p1[0], p2[1]-p1[1], p2[2]-p1[2]
+    bx, by, bz = p3[0]-p1[0], p3[1]-p1[1], p3[2]-p1[2]
+    nx = ay*bz - az*by
+    ny = az*bx - ax*bz
+    nz = ax*by - ay*bx
+    length = math.sqrt(nx*nx + ny*ny + nz*nz) or 1.0
+    return (nx/length, ny/length, nz/length)
+
+
+def _pack_tri(tris: list, p1, p2, p3):
+    n = _normal(p1, p2, p3)
+    tris.append((n, p1, p2, p3))
+
+
+def _box_tris(tris: list, x0, y0, z0, x1, y1, z1):
+    """Add 12 triangles forming a closed solid box."""
+    a = _v(x0, y0, z0); b = _v(x1, y0, z0); c = _v(x1, y1, z0); d = _v(x0, y1, z0)
+    e = _v(x0, y0, z1); f = _v(x1, y0, z1); g = _v(x1, y1, z1); h = _v(x0, y1, z1)
+    faces = [
+        (a, c, b), (a, d, c),  # bottom -Z
+        (e, f, g), (e, g, h),  # top    +Z
+        (a, b, f), (a, f, e),  # front  -Y
+        (b, c, g), (b, g, f),  # right  +X
+        (c, d, h), (c, h, g),  # back   +Y
+        (d, a, e), (d, e, h),  # left   -X
+    ]
+    for p1, p2, p3 in faces:
+        _pack_tri(tris, p1, p2, p3)
+
+
+def _rect_hole(tris: list, x0, y0, z0, x1, y1, z1):
+    """Inward-facing box faces (for cavities)."""
+    a = _v(x0, y0, z0); b = _v(x1, y0, z0); c = _v(x1, y1, z0); d = _v(x0, y1, z0)
+    e = _v(x0, y0, z1); f = _v(x1, y0, z1); g = _v(x1, y1, z1); h = _v(x0, y1, z1)
+    faces = [
+        (a, b, c), (a, c, d),  # bottom (inward)
+        (e, g, f), (e, h, g),  # top    (inward)
+        (a, f, b), (a, e, f),  # front  (inward)
+        (b, g, c), (b, f, g),  # right  (inward)
+        (c, h, d), (c, g, h),  # back   (inward)
+        (d, e, a), (d, h, e),  # left   (inward)
+    ]
+    for p1, p2, p3 in faces:
+        _pack_tri(tris, p1, p2, p3)
+
+
+def build_enclosure_stl() -> bytes:
+    """Generate a binary STL showing both shells as hollow boxes for 3D preview.
+
+    Returns raw STL bytes ready to serve directly to Three.js STLLoader.
+    The top shell sits above the bottom shell with a small gap.
+    """
+    W, D, H_HALF, WALL = 92.0, 72.0, 14.0, 2.5
+    GAP = 4.0  # gap between shells in the preview
+
+    tris: list = []
+
+    # ── Bottom shell ─────────────────────────────────────────────
+    bz0, bz1 = 0.0, H_HALF
+    _box_tris(tris, 0, 0, bz0, W, D, bz1)          # outer
+    _rect_hole(tris, WALL, WALL, WALL, W-WALL, D-WALL, bz1)  # inner cavity
+
+    # USB-C slot cutout on front face (y=0 face)
+    ux0, ux1 = W/2 - 6, W/2 + 6
+    uz0, uz1 = H_HALF/2 - 2, H_HALF/2 + 2
+    _box_tris(tris, ux0, 0, uz0, ux1, WALL, uz1)   # fill slot with inward faces
+    _rect_hole(tris, ux0, 0, uz0, ux1, WALL, uz1)
+
+    # ── Top shell (placed above, separated by GAP) ────────────────
+    tz0 = bz1 + GAP
+    tz1 = tz0 + H_HALF
+    _box_tris(tris, 0, 0, tz0, W, D, tz1)          # outer
+    _rect_hole(tris, WALL, WALL, tz0, W-WALL, D-WALL, tz1 - WALL)  # inner cavity
+
+    # OLED window — rectangular cutout on top face
+    ox0, ox1 = W/2 - 16, W/2 + 16
+    oy0, oy1 = D*0.6 - 12, D*0.6 + 12
+    _box_tris(tris, ox0, oy0, tz1 - WALL, ox1, oy1, tz1)
+    _rect_hole(tris, ox0, oy0, tz1 - WALL, ox1, oy1, tz1)
+
+    # 4 LED holes row
+    for i in range(4):
+        lx = W/2 - 18 + i*12
+        ly = D*0.55 - 2.5
+        _box_tris(tris, lx, ly, tz1-WALL, lx+5, ly+5, tz1)
+        _rect_hole(tris, lx, ly, tz1-WALL, lx+5, ly+5, tz1)
+
+    # 12 button holes (3 cols × 4 rows)
+    for col in range(3):
+        for row in range(4):
+            bx = W/2 - 12 + col*12 - 4
+            by = 12 + row*10 - 4
+            _box_tris(tris, bx, by, tz1-WALL, bx+8, by+8, tz1)
+            _rect_hole(tris, bx, by, tz1-WALL, bx+8, by+8, tz1)
+
+    # ── Pack binary STL ──────────────────────────────────────────
+    header = b"SpecForge AI Enclosure Preview".ljust(80, b"\x00")
+    count = struct.pack("<I", len(tris))
+    body = bytearray()
+    for n, p1, p2, p3 in tris:
+        body += struct.pack("<fff", *n)
+        body += struct.pack("<fff", *p1)
+        body += struct.pack("<fff", *p2)
+        body += struct.pack("<fff", *p3)
+        body += b"\x00\x00"   # attribute byte count
+    return header + count + bytes(body)
 
 
 # ---------------------------------------------------------------------------

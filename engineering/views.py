@@ -604,6 +604,18 @@ def download_enclosure(request, pk):
     return response
 
 
+@role_required(*WORKSPACE)
+def enclosure_stl(request, pk):
+    """Serve binary STL for in-browser Three.js 3D preview."""
+    from django.http import HttpResponse
+    from . import enclosure as enc_service
+    services.get_project_or_404(request.user, pk)
+    stl_bytes = enc_service.build_enclosure_stl()
+    response = HttpResponse(stl_bytes, content_type="application/octet-stream")
+    response["Content-Disposition"] = 'inline; filename="enclosure_preview.stl"'
+    return response
+
+
 # ---------------------------------------------------------------------------
 # Assignment (managers)
 # ---------------------------------------------------------------------------

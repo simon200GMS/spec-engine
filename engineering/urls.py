@@ -43,4 +43,5 @@ urlpatterns = [
 
     path("p/<int:pk>/enclosure/", views.enclosure, name="enclosure"),
     path("p/<int:pk>/enclosure/download/", views.download_enclosure, name="download_enclosure"),
+    path("p/<int:pk>/enclosure/stl/", views.enclosure_stl, name="enclosure_stl"),
 ]
