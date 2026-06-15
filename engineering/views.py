@@ -607,7 +607,7 @@ def select_design_concept(request, pk, concept_id):
         raise PermissionDenied
     try:
         concept = design_service.select_concept(project, concept_id)
-        messages.success(request, f"Selected "{concept.name}" — enclosure generator will use this concept.")
+        messages.success(request, f'Selected "{concept.name}" — enclosure generator will use this concept.')
     except Exception as exc:
         messages.error(request, f"Could not select concept: {exc}")
     return redirect("engineering:design_concepts", pk=pk)
