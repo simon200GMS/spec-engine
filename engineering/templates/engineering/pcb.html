@@ -35,7 +35,7 @@
           <span class="meta">Generated {{ schematic_file.uploaded_at|date:"M j, Y g:i A" }}</span>
         </p>
         <div class="toolbar" style="margin-top:10px;">
-          <a class="btn" href="{{ schematic_file.file.url }}" download>Download JSON package</a>
+          <a class="btn" href="{% url 'engineering:download_pcb' project.pk %}">Download JSON package</a>
           <form method="post" action="{% url 'engineering:generate_pcb' project.pk %}"
                 style="display:inline;"
                 onsubmit="return confirm('Regenerate schematic? The existing file will be replaced.');">

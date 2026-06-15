@@ -474,6 +474,24 @@ def pcb(request, pk):
     return render(request, "engineering/pcb.html", ctx)
 
 
+@role_required(*WORKSPACE)
+def download_pcb(request, pk):
+    """Serve the PCB schematic JSON directly so Railway media URLs aren't needed."""
+    import json as _json
+    from django.http import HttpResponse
+    project = services.get_project_or_404(request.user, pk)
+    from . import pcb as pcb_service
+    pf, data = pcb_service.get_latest(project)
+    if not data:
+        from django.http import Http404
+        raise Http404
+    filename = f"pcb_schematic_{project.pk}.json"
+    content = _json.dumps(data, indent=2)
+    response = HttpResponse(content, content_type="application/json")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
 @require_POST
 @role_required("can_engineer", "is_admin")
 def generate_pcb(request, pk):
