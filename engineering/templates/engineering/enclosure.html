@@ -227,8 +227,9 @@ function buildFace(origin, uAxis, vAxis, fw, fh, cutouts, mat) {
       hole.absarc(cx, cy, Math.min(c.width_mm, c.height_mm) / 2, 0, Math.PI * 2, true);
     } else {
       const hw = c.width_mm / 2, hh = c.height_mm / 2;
-      hole.moveTo(cx - hw, cy - hh); hole.lineTo(cx + hw, cy - hh);
-      hole.lineTo(cx + hw, cy + hh); hole.lineTo(cx - hw, cy + hh);
+      // clockwise winding — required for ShapeGeometry holes
+      hole.moveTo(cx - hw, cy - hh); hole.lineTo(cx - hw, cy + hh);
+      hole.lineTo(cx + hw, cy + hh); hole.lineTo(cx + hw, cy - hh);
       hole.closePath();
     }
     shape.holes.push(hole);
