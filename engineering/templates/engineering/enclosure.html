@@ -240,43 +240,50 @@ const btnMats   = btnColors.map(c => new THREE.MeshStandardMaterial({
 }));
 
 // ── Helper: thin panel sitting on a face ──────────────────────────────────
-// face = 'front'|'back'|'top'|'bottom'|'left'|'right'
-// x_pct, y_pct = position as fraction of that face's width/height
-// w, h = size in mm; thick = panel thickness in mm
+// Body is centered at origin: X in [-W/2,W/2], Y in [-D/2,D/2], Z in [-H/2,H/2]
+// x_pct, y_pct = position fraction of that face's width/height (0=min, 1=max)
 function surfacePanel(face, xPct, yPct, w, h, thick, mat) {
-  const geo = new THREE.BoxGeometry(w, h, thick);
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-
-  const cx = W / 2, cy = D / 2, cz = H / 2;
-  const bump = thick / 2 + 0.3; // just outside body surface
+  let geo, mesh;
+  const bump = thick / 2 + 0.4;
 
   switch(face) {
-    case 'front':
-      mesh.position.set(xPct * W - W/2 + cx, cy - D/2 + bump, yPct * H - H/2 + cz);
-      mesh.rotation.y = Math.PI / 2;
+    case 'front': // normal = -Y; face spans X×Z
+      geo  = new THREE.BoxGeometry(w, thick, h);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(xPct * W - W/2, -D/2 - bump, yPct * H - H/2);
       break;
-    case 'back':
-      mesh.position.set(xPct * W - W/2 + cx, cy + D/2 - bump, yPct * H - H/2 + cz);
-      mesh.rotation.y = -Math.PI / 2;
+    case 'back':  // normal = +Y
+      geo  = new THREE.BoxGeometry(w, thick, h);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(xPct * W - W/2, D/2 + bump, yPct * H - H/2);
       break;
-    case 'top':
-      mesh.position.set(xPct * W - W/2 + cx, yPct * D - D/2 + cy, cz + H/2 - bump);
-      mesh.rotation.x = -Math.PI / 2;
+    case 'top':   // normal = +Z; face spans X×Y
+      geo  = new THREE.BoxGeometry(w, h, thick);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(xPct * W - W/2, yPct * D - D/2, H/2 + bump);
       break;
-    case 'bottom':
-      mesh.position.set(xPct * W - W/2 + cx, yPct * D - D/2 + cy, cz - H/2 + bump);
-      mesh.rotation.x = Math.PI / 2;
+    case 'bottom': // normal = -Z
+      geo  = new THREE.BoxGeometry(w, h, thick);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(xPct * W - W/2, yPct * D - D/2, -H/2 - bump);
       break;
-    case 'left':
-      mesh.position.set(cx - W/2 + bump, xPct * D - D/2 + cy, yPct * H - H/2 + cz);
+    case 'left':  // normal = -X; face spans Y×Z
+      geo  = new THREE.BoxGeometry(thick, w, h);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(-W/2 - bump, xPct * D - D/2, yPct * H - H/2);
       break;
-    case 'right':
-      mesh.position.set(cx + W/2 - bump, xPct * D - D/2 + cy, yPct * H - H/2 + cz);
-      mesh.rotation.y = Math.PI;
+    case 'right': // normal = +X
+      geo  = new THREE.BoxGeometry(thick, w, h);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(W/2 + bump, xPct * D - D/2, yPct * H - H/2);
       break;
+    default:
+      geo  = new THREE.BoxGeometry(w, thick, h);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(xPct * W - W/2, -D/2 - bump, yPct * H - H/2);
   }
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   return mesh;
 }
 
