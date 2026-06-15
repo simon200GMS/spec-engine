@@ -437,21 +437,17 @@ def firmware(request, pk):
 @role_required("can_engineer", "is_admin")
 def generate_firmware(request, pk):
     import logging
-    import threading
+    from . import firmware as fw_service
     logger = logging.getLogger(__name__)
     project = services.get_project_or_404(request.user, pk)
     if not services.can_edit(request.user, project):
         raise PermissionDenied
-    from . import firmware as fw_service
-
-    def _run():
-        try:
-            fw_service.generate(project, request.user)
-        except Exception:
-            logger.exception("Firmware generation failed for project %s", pk)
-
-    threading.Thread(target=_run, daemon=True).start()
-    messages.info(request, "Firmware is generating — this takes 20–30 seconds. Refresh the page in a moment.")
+    try:
+        pf, mcu_name = fw_service.generate(project, request.user)
+        messages.success(request, f"Firmware generated for {mcu_name}. Review and adapt before flashing.")
+    except Exception as exc:
+        logger.exception("Firmware generation failed for project %s", pk)
+        messages.error(request, str(exc))
     return redirect("engineering:firmware", pk=pk)
 
 
@@ -482,22 +478,18 @@ def pcb(request, pk):
 @role_required("can_engineer", "is_admin")
 def generate_pcb(request, pk):
     import logging
-    import threading
+    from . import pcb as pcb_service
     logger = logging.getLogger(__name__)
     project = services.get_project_or_404(request.user, pk)
     if not services.can_edit(request.user, project):
         raise PermissionDenied
-    from . import pcb as pcb_service
-
-    def _run():
-        try:
-            pcb_service.generate(project, request.user)
-        except Exception:
-            logger.exception("PCB generation failed for project %s", pk)
-
-    threading.Thread(target=_run, daemon=True).start()
-    request.session["pcb_generating"] = True
-    messages.info(request, "Generating PCB schematic — please wait, this takes 20–30 seconds.")
+    try:
+        pf, data = pcb_service.generate(project, request.user)
+        pin_count = len(data.get("pin_assignments", []))
+        messages.success(request, f"PCB schematic generated: {pin_count} pin assignments + KiCad netlist.")
+    except Exception as exc:
+        logger.exception("PCB generation failed for project %s", pk)
+        messages.error(request, f"PCB generation failed: {exc}")
     return redirect("engineering:pcb", pk=pk)
 
 

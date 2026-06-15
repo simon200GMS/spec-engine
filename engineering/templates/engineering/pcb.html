@@ -1,11 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ project.title|default:project }} · PCB Schematic{% endblock %}
 
-{% block extra_head %}
-{% if mcu and not schematic %}
-<meta http-equiv="refresh" content="5">
-{% endif %}
-{% endblock %}
+{% block extra_head %}{% endblock %}
 
 {% block content %}
 {% include "engineering/_project_nav.html" %}
