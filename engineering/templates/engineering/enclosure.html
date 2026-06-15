@@ -151,13 +151,15 @@
 </div>
 
 {% if has_enclosure %}
-{{ specs_json|json_script:"specs-data" }}
+<script type="application/json" id="specs-data">{{ specs_json }}</script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // ── Load specs from server ────────────────────────────────────────────────
-const specs  = JSON.parse(document.getElementById('specs-data').textContent) || {};
+let specs = {};
+try { specs = JSON.parse(document.getElementById('specs-data').textContent) || {}; }
+catch(e) { console.error('specs parse error', e); }
 const W      = specs.width_mm  || 110;
 const D      = specs.depth_mm  || 65;
 const H      = specs.height_mm || 38;
@@ -174,25 +176,33 @@ for (const c of (specs.cutouts || [])) {
 // ── Scene setup ───────────────────────────────────────────────────────────
 const canvas   = document.getElementById('enc-canvas');
 const status   = document.getElementById('viewer-status');
+
+// Force canvas to a known pixel size before creating renderer
+canvas.width  = canvas.offsetWidth  || 800;
+canvas.height = canvas.offsetHeight || 420;
+
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(canvas.width, canvas.height, false);
 
 const scene  = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, 2, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(45, canvas.width / canvas.height, 0.1, 2000);
 camera.up.set(0, 0, 1);
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.65));
 const sun = new THREE.DirectionalLight(0xffffff, 1.1);
 sun.position.set(200, -200, 300);
 scene.add(sun);
-scene.add(Object.assign(new THREE.DirectionalLight(0x99aaff, 0.4), { position: new THREE.Vector3(-100, 150, 80) }));
+const fill2 = new THREE.DirectionalLight(0x99aaff, 0.4);
+fill2.position.set(-100, 150, 80);
+scene.add(fill2);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 
 function resize() {
-  const w = canvas.clientWidth, h = canvas.clientHeight || 420;
+  const w = canvas.clientWidth || 800, h = canvas.clientHeight || 420;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -281,22 +291,25 @@ function buildShell(zBase, isTop, mat) {
 }
 
 // ── Build both shells ─────────────────────────────────────────────────────
-const matTop = new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 90, specular: 0x334466, side: THREE.DoubleSide });
-const matBot = new THREE.MeshPhongMaterial({ color: 0x22c55e, shininess: 90, specular: 0x224433, side: THREE.DoubleSide });
+try {
+  const matTop = new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 90, specular: 0x334466, side: THREE.DoubleSide });
+  const matBot = new THREE.MeshPhongMaterial({ color: 0x22c55e, shininess: 90, specular: 0x224433, side: THREE.DoubleSide });
 
-scene.add(buildShell(0,        false, matBot));   // bottom shell: z=0 → H2
-scene.add(buildShell(H2 + GAP, true,  matTop));  // top shell:    z=H2+GAP → H+GAP
+  scene.add(buildShell(0,        false, matBot));
+  scene.add(buildShell(H2 + GAP, true,  matTop));
 
-// ── Fit camera ────────────────────────────────────────────────────────────
-const totalH = H + GAP;
-const cx = W / 2, cy = D / 2, cz = totalH / 2;
-const maxDim = Math.max(W, D, totalH);
-camera.position.set(cx + maxDim * 1.4, cy - maxDim * 1.6, cz + maxDim * 0.9);
-camera.lookAt(cx, cy, cz);
-controls.target.set(cx, cy, cz);
-controls.update();
-
-status.textContent = 'Interactive — drag to rotate';
+  const totalH = H + GAP;
+  const cx = W / 2, cy = D / 2, cz = totalH / 2;
+  const maxDim = Math.max(W, D, totalH);
+  camera.position.set(cx + maxDim * 1.4, cy - maxDim * 1.6, cz + maxDim * 0.9);
+  camera.lookAt(cx, cy, cz);
+  controls.target.set(cx, cy, cz);
+  controls.update();
+  status.textContent = 'Interactive — drag to rotate';
+} catch(err) {
+  status.textContent = 'Error: ' + err.message;
+  console.error('Enclosure viewer error:', err);
+}
 
 // ── Render loop ───────────────────────────────────────────────────────────
 (function animate() {
