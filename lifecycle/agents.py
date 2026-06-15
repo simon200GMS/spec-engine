@@ -220,12 +220,72 @@ def firmware_agent(project, user):
     )
 
 
+# ---------------------------------------------------------------------------
+# PCB agent — generate schematic package from spec + BOM + firmware pins
+# ---------------------------------------------------------------------------
+def pcb_agent(project, user):
+    from engineering.pcb import generate as generate_pcb
+
+    try:
+        pf, data = generate_pcb(project, user)
+    except RuntimeError as exc:
+        return str(exc)
+
+    mcu = project.components.filter(
+        category__in=["mcu"]
+    ).first()
+    mcu_name = mcu.display_name if mcu else "selected MCU"
+    pin_count = len(data.get("pin_assignments", []))
+    check_count = len(data.get("checklist", []))
+
+    from engineering.models import DesignDecision
+    DesignDecision.objects.create(
+        project=project,
+        title=f"AI PCB schematic package generated for {mcu_name}",
+        original_value="",
+        new_value=pf.title,
+        reason=(
+            f"SpecForge PCB Agent generated a schematic package with "
+            f"{pin_count} pin assignments and {check_count} design checklist items, "
+            f"including a KiCad .net netlist."
+        ),
+        engineer=user,
+    )
+    project.discussions.create(
+        source="ai",
+        body=(
+            f"**PCB schematic package generated for {mcu_name}.**\n\n"
+            f"The AI PCB Agent has produced:\n"
+            f"- {pin_count} GPIO pin assignments with net names\n"
+            f"- Recommended passive components (decoupling caps, pull-ups)\n"
+            f"- {check_count} design checklist items (power, RF, signal integrity, safety)\n"
+            f"- A KiCad .net S-expression netlist ready to import\n\n"
+            f"Download the JSON package from the **PCB tab** or **Files tab** → *{pf.title}*. "
+            f"Import the `kicad_netlist` string into KiCad 7/8 via File → Import Netlist."
+        ),
+        internal_only=False,
+    )
+    events.emit(
+        Verb.FILE_UPLOADED,
+        project=ensure_project(project),
+        actor_agent=_agent("pcb_agent"),
+        summary=f"PCB Agent generated schematic package for {mcu_name}",
+        target=pf,
+    )
+    return (
+        f"Generated a PCB schematic package for **{mcu_name}**: "
+        f"{pin_count} pin assignments, {check_count} checklist items, "
+        f"and a KiCad .net netlist. Available on the PCB tab."
+    )
+
+
 AGENTS = {
     "compliance": ("Compliance Agent", compliance_agent),
     "sourcing": ("Sourcing Agent", sourcing_agent),
     "dfm": ("DFM Agent", dfm_agent),
     "pm": ("Program-Manager Agent", pm_agent),
     "firmware": ("Firmware Agent", firmware_agent),
+    "pcb": ("PCB Agent", pcb_agent),
 }
 
 

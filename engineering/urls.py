@@ -33,4 +33,7 @@ urlpatterns = [
 
     path("p/<int:pk>/firmware/", views.firmware, name="firmware"),
     path("p/<int:pk>/firmware/generate/", views.generate_firmware, name="generate_firmware"),
+
+    path("p/<int:pk>/pcb/", views.pcb, name="pcb"),
+    path("p/<int:pk>/pcb/generate/", views.generate_pcb, name="generate_pcb"),
 ]

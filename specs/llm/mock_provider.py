@@ -132,6 +132,18 @@ class MockProvider(LLMProvider):
             },
         ]
 
+    def generate_pcb_schematic(
+        self,
+        mcu_name: str,
+        mcu_family: str,
+        components_list: str,
+        bom_summary: str,
+        hw_spec: str,
+        firmware_pins: str,
+    ) -> dict:
+        """Return a realistic mock PCB design package for an ESP32-S3 product."""
+        return _mock_esp32s3_pcb(mcu_name)
+
     def generate_firmware(
         self,
         mcu_name: str,
@@ -343,6 +355,271 @@ register("mock")(MockProvider)
 # ---------------------------------------------------------------------------
 # Mock firmware templates — realistic structure for each SDK family
 # ---------------------------------------------------------------------------
+
+def _mock_esp32s3_pcb(mcu_name: str) -> dict:
+    return {
+        "pin_assignments": [
+            {"gpio": 11, "net_name": "LCD_MOSI",  "component": "Display (ST7789/SSD1306)", "component_pin": "SDA/MOSI", "direction": "output",        "notes": "SPI2 MOSI — 80 MHz max"},
+            {"gpio": 12, "net_name": "LCD_SCLK",  "component": "Display (ST7789/SSD1306)", "component_pin": "SCL/CLK",  "direction": "output",        "notes": "SPI2 clock"},
+            {"gpio": 10, "net_name": "LCD_CS",    "component": "Display (ST7789/SSD1306)", "component_pin": "CS",       "direction": "output",        "notes": "SPI2 chip select — pull high at boot"},
+            {"gpio": 13, "net_name": "LCD_DC",    "component": "Display (ST7789/SSD1306)", "component_pin": "DC/RS",    "direction": "output",        "notes": "Data/command select"},
+            {"gpio": 14, "net_name": "LCD_RST",   "component": "Display (ST7789/SSD1306)", "component_pin": "RST",      "direction": "output",        "notes": "Active-low reset — 10 kΩ pull-up to 3.3 V"},
+            {"gpio":  9, "net_name": "LCD_BL",    "component": "Display backlight LED",    "component_pin": "Anode",    "direction": "output",        "notes": "PWM backlight via LEDC ch0 — series 10 Ω"},
+            {"gpio":  4, "net_name": "I2S_BCLK",  "component": "MAX98357A / Class-D Amp", "component_pin": "BCLK",     "direction": "output",        "notes": "I2S bit clock"},
+            {"gpio":  5, "net_name": "I2S_LRCLK", "component": "MAX98357A / Class-D Amp", "component_pin": "LRC",      "direction": "output",        "notes": "I2S word select (left/right clock)"},
+            {"gpio":  6, "net_name": "I2S_DOUT",  "component": "MAX98357A / Class-D Amp", "component_pin": "DIN",      "direction": "output",        "notes": "I2S serial data"},
+            {"gpio":  7, "net_name": "AMP_SD",    "component": "MAX98357A / Class-D Amp", "component_pin": "SD",       "direction": "output",        "notes": "Amp shutdown — high=enabled; sequence AFTER I2S clock"},
+            {"gpio": 36, "net_name": "BTN_A",     "component": "Tactile button A",         "component_pin": "1",        "direction": "input",         "notes": "Active-low; 10 kΩ pull-up; 100 nF debounce cap to GND"},
+            {"gpio": 35, "net_name": "BTN_B",     "component": "Tactile button B",         "component_pin": "1",        "direction": "input",         "notes": "Active-low; 10 kΩ pull-up; 100 nF debounce cap to GND"},
+            {"gpio": 37, "net_name": "BTN_UP",    "component": "Tactile button UP",        "component_pin": "1",        "direction": "input",         "notes": "Active-low; 10 kΩ pull-up; 100 nF debounce cap to GND"},
+            {"gpio": 38, "net_name": "BTN_DN",    "component": "Tactile button DOWN",      "component_pin": "1",        "direction": "input",         "notes": "Active-low; 10 kΩ pull-up; 100 nF debounce cap to GND"},
+            {"gpio":  1, "net_name": "BATT_ADC",  "component": "Battery voltage divider",  "component_pin": "MID",      "direction": "input",         "notes": "ADC1 CH0 — 100 kΩ / 100 kΩ divider; 100 nF filter cap"},
+            {"gpio": 19, "net_name": "USB_D_N",   "component": "USB-C connector",          "component_pin": "D−",       "direction": "bidirectional", "notes": "USB 2.0 D− — 22 Ω series resistor"},
+            {"gpio": 20, "net_name": "USB_D_P",   "component": "USB-C connector",          "component_pin": "D+",       "direction": "bidirectional", "notes": "USB 2.0 D+ — 22 Ω series resistor"},
+            {"gpio": 18, "net_name": "CHG_STAT",  "component": "TP4056 charger",           "component_pin": "CHRG",     "direction": "input",         "notes": "Charge status LED / GPIO input — active low"},
+        ],
+        "power_nets": [
+            {"net": "VBAT",    "voltage": "3.0–4.2 V", "source": "Li-Po battery",       "consumers": ["TP4056 charger", "Protection MOSFET"]},
+            {"net": "VCC_3V3", "voltage": "3.3 V",     "source": "AMS1117-3.3 LDO",     "consumers": ["ESP32-S3", "Display", "Flash memory", "Buttons pull-ups"]},
+            {"net": "VCC_5V",  "voltage": "5 V",       "source": "USB-C VBUS",          "consumers": ["TP4056 charger input", "MAX98357A (if 5 V variant)"]},
+            {"net": "GND",     "voltage": "0 V",       "source": "Common ground plane", "consumers": ["All components"]},
+        ],
+        "checklist": [
+            {"category": "Power",   "item": "100 nF + 10 µF decoupling caps on ESP32-S3 VCC and 3V3 pins (place within 1 mm of pins)", "critical": True,  "reference": "ESP32-S3 Hardware Design Guidelines §4.1"},
+            {"category": "Power",   "item": "AMS1117-3.3 LDO: 10 µF input cap + 10 µF output cap; check 1 A current rating vs. peak load", "critical": True,  "reference": "AMS1117 datasheet §7"},
+            {"category": "Power",   "item": "TP4056 charge current resistor RPROG = 1.2 kΩ → 1000 mA; confirm battery supports 1C charge", "critical": True,  "reference": "TP4056 datasheet Table 1"},
+            {"category": "Power",   "item": "Battery protection IC (DW01A + FS8205) between battery and load — over-voltage, under-voltage, over-current", "critical": True,  "reference": "IEC 62133"},
+            {"category": "RF",      "item": "ESP32-S3 antenna keepout: no copper (GND or signal) within 3 mm of chip antenna on all layers", "critical": True,  "reference": "ESP32-S3 Hardware Design Guidelines §2.3"},
+            {"category": "RF",      "item": "Place ESP32-S3 module at board edge so antenna extends beyond PCB outline", "critical": True,  "reference": "ESP32-S3 Hardware Design Guidelines §2.2"},
+            {"category": "Signal",  "item": "SPI traces (LCD_MOSI, LCD_SCLK) max 5 cm, matched length ±0.5 mm, 50 Ω controlled impedance", "critical": False, "reference": "IPC-2141A"},
+            {"category": "Signal",  "item": "10 kΩ pull-up resistors on LCD_CS and LCD_RST to prevent floating during boot", "critical": True,  "reference": "ST7789 datasheet §8.1"},
+            {"category": "Signal",  "item": "Series 22 Ω resistors on USB D+ and D− for EMI suppression", "critical": True,  "reference": "USB 2.0 spec §7.1.4"},
+            {"category": "Signal",  "item": "100 nF filter cap on BATT_ADC node before voltage divider — remove AC noise from ADC reading", "critical": False, "reference": "ESP32-S3 ADC Guidelines"},
+            {"category": "Signal",  "item": "I2S traces (BCLK, LRCLK, DOUT) routed away from SPI bus — minimum 3 mm separation", "critical": False, "reference": "Layout best practice"},
+            {"category": "Safety",  "item": "Volume-limit resistor on speaker output OR firmware AUDIO_MAX_VOLUME ≤ 70% — EN 50332-1 children's audio", "critical": True,  "reference": "EN 50332-1 / IEC 60065"},
+            {"category": "Safety",  "item": "All exposed metal (USB shell, mounting holes) connected to GND with TVS diode for ESD protection", "critical": True,  "reference": "IEC 61000-4-2"},
+            {"category": "Thermal", "item": "MAX98357A thermal pad must connect to GND copper pour — minimum 4 vias to inner/bottom ground plane", "critical": False, "reference": "MAX98357A datasheet §Layout"},
+            {"category": "Safety",  "item": "Place polyfuse (500 mA) on VBUS between USB-C connector and TP4056 input", "critical": True,  "reference": "UL 60950-1"},
+        ],
+        "passive_components": [
+            {"ref": "C1",  "value": "100 nF", "type": "capacitor", "net_a": "VCC_3V3", "net_b": "GND", "purpose": "decoupling — ESP32-S3 VCC"},
+            {"ref": "C2",  "value": "10 µF",  "type": "capacitor", "net_a": "VCC_3V3", "net_b": "GND", "purpose": "bulk decoupling — LDO output"},
+            {"ref": "C3",  "value": "100 nF", "type": "capacitor", "net_a": "VCC_3V3", "net_b": "GND", "purpose": "decoupling — display VCC"},
+            {"ref": "C4",  "value": "100 nF", "type": "capacitor", "net_a": "BATT_ADC","net_b": "GND", "purpose": "ADC filter"},
+            {"ref": "C5",  "value": "10 µF",  "type": "capacitor", "net_a": "VCC_5V",  "net_b": "GND", "purpose": "bulk — LDO input / USB VBUS"},
+            {"ref": "C6",  "value": "100 nF", "type": "capacitor", "net_a": "BTN_A",   "net_b": "GND", "purpose": "button debounce"},
+            {"ref": "C7",  "value": "100 nF", "type": "capacitor", "net_a": "BTN_B",   "net_b": "GND", "purpose": "button debounce"},
+            {"ref": "C8",  "value": "100 nF", "type": "capacitor", "net_a": "BTN_UP",  "net_b": "GND", "purpose": "button debounce"},
+            {"ref": "C9",  "value": "100 nF", "type": "capacitor", "net_a": "BTN_DN",  "net_b": "GND", "purpose": "button debounce"},
+            {"ref": "R1",  "value": "10 kΩ",  "type": "resistor",  "net_a": "VCC_3V3", "net_b": "LCD_CS",  "purpose": "pull-up — prevent float at boot"},
+            {"ref": "R2",  "value": "10 kΩ",  "type": "resistor",  "net_a": "VCC_3V3", "net_b": "LCD_RST", "purpose": "pull-up — display reset line"},
+            {"ref": "R3",  "value": "10 kΩ",  "type": "resistor",  "net_a": "VCC_3V3", "net_b": "BTN_A",   "purpose": "pull-up — button A"},
+            {"ref": "R4",  "value": "10 kΩ",  "type": "resistor",  "net_a": "VCC_3V3", "net_b": "BTN_B",   "purpose": "pull-up — button B"},
+            {"ref": "R5",  "value": "10 kΩ",  "type": "resistor",  "net_a": "VCC_3V3", "net_b": "BTN_UP",  "purpose": "pull-up — button UP"},
+            {"ref": "R6",  "value": "10 kΩ",  "type": "resistor",  "net_a": "VCC_3V3", "net_b": "BTN_DN",  "purpose": "pull-up — button DOWN"},
+            {"ref": "R7",  "value": "100 kΩ", "type": "resistor",  "net_a": "VBAT",    "net_b": "BATT_ADC","purpose": "battery voltage divider top"},
+            {"ref": "R8",  "value": "100 kΩ", "type": "resistor",  "net_a": "BATT_ADC","net_b": "GND",     "purpose": "battery voltage divider bottom"},
+            {"ref": "R9",  "value": "22 Ω",   "type": "resistor",  "net_a": "USB_D_N", "net_b": "ESP_DM",  "purpose": "USB D− series termination"},
+            {"ref": "R10", "value": "22 Ω",   "type": "resistor",  "net_a": "USB_D_P", "net_b": "ESP_DP",  "purpose": "USB D+ series termination"},
+            {"ref": "R11", "value": "1.2 kΩ", "type": "resistor",  "net_a": "VCC_3V3", "net_b": "TP4056_PROG", "purpose": "TP4056 charge current → 1000 mA"},
+            {"ref": "R12", "value": "10 Ω",   "type": "resistor",  "net_a": "LCD_BL",  "net_b": "LCD_BL_LED",  "purpose": "backlight current limit"},
+            {"ref": "F1",  "value": "500 mA", "type": "ferrite",   "net_a": "USB_VBUS","net_b": "VCC_5V",  "purpose": "polyfuse — overcurrent protection on VBUS"},
+        ],
+        "kicad_netlist": """\
+(export (version "E")
+  (design
+    (source "specforge_ai_generated.kicad_sch")
+    (date "2026-06-15")
+    (tool "SpecForge AI PCB Agent v1.0")
+    (sheet (number "1") (name "/") (tstamps "/"))
+  )
+  (components
+    (comp (ref "U1")
+      (value "ESP32-S3-WROOM-1")
+      (footprint "RF_Module:ESP32-S3-WROOM-1U")
+      (description "ESP32-S3 WiFi+BT module, 16MB flash, PCB antenna")
+      (fields (field (name "Datasheet") "https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf"))
+    )
+    (comp (ref "U2")
+      (value "AMS1117-3.3")
+      (footprint "Package_TO_SOT_SMD:SOT-223-3_TabPin2")
+      (description "1A LDO 3.3V regulator")
+    )
+    (comp (ref "U3")
+      (value "TP4056")
+      (footprint "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm")
+      (description "1A Li-Po battery charger with protection")
+    )
+    (comp (ref "U4")
+      (value "MAX98357AETE+T")
+      (footprint "Package_DFN_QFN:QFN-16-1EP_3x3mm_P0.5mm_EP1.65x1.65mm")
+      (description "3W Class-D mono audio amplifier, I2S input")
+    )
+    (comp (ref "J1")
+      (value "USB_C_Receptacle")
+      (footprint "Connector_USB:USB_C_Receptacle_GCT_USB4105")
+      (description "USB-C receptacle for charging and firmware flashing")
+    )
+    (comp (ref "J2")
+      (value "Display_FFC_Connector")
+      (footprint "Connector_FFC-FPC:Hirose_FH12-10S-0.5SH_1x10-1MP_P0.5mm_Horizontal")
+      (description "10-pin FFC connector to OLED/LCD display module")
+    )
+    (comp (ref "J3")
+      (value "Speaker_2P")
+      (footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+      (description "2-pin speaker connector")
+    )
+    (comp (ref "J4")
+      (value "Battery_2P")
+      (footprint "Connector_JST:JST_PH_S2B-PH-K_1x02_P2.00mm_Horizontal")
+      (description "JST PH 2-pin Li-Po battery connector")
+    )
+    (comp (ref "SW1") (value "BTN_A")  (footprint "Button_Switch_SMD:SW_SPST_PTS645") (description "Tactile switch — Button A"))
+    (comp (ref "SW2") (value "BTN_B")  (footprint "Button_Switch_SMD:SW_SPST_PTS645") (description "Tactile switch — Button B"))
+    (comp (ref "SW3") (value "BTN_UP") (footprint "Button_Switch_SMD:SW_SPST_PTS645") (description "Tactile switch — Up"))
+    (comp (ref "SW4") (value "BTN_DN") (footprint "Button_Switch_SMD:SW_SPST_PTS645") (description "Tactile switch — Down"))
+    (comp (ref "C1")  (value "100nF/50V X7R 0402") (footprint "Capacitor_SMD:C_0402_1005Metric") (description "Decoupling — ESP32 VCC"))
+    (comp (ref "C2")  (value "10uF/10V X5R 0805")  (footprint "Capacitor_SMD:C_0805_2012Metric") (description "Bulk — LDO output"))
+    (comp (ref "C3")  (value "100nF/50V X7R 0402") (footprint "Capacitor_SMD:C_0402_1005Metric") (description "Decoupling — display"))
+    (comp (ref "C4")  (value "100nF/50V X7R 0402") (footprint "Capacitor_SMD:C_0402_1005Metric") (description "ADC filter"))
+    (comp (ref "C5")  (value "10uF/16V X5R 0805")  (footprint "Capacitor_SMD:C_0805_2012Metric") (description "Bulk — LDO input"))
+    (comp (ref "C6")  (value "100nF/50V X7R 0402") (footprint "Capacitor_SMD:C_0402_1005Metric") (description "Button debounce A"))
+    (comp (ref "C7")  (value "100nF/50V X7R 0402") (footprint "Capacitor_SMD:C_0402_1005Metric") (description "Button debounce B"))
+    (comp (ref "C8")  (value "100nF/50V X7R 0402") (footprint "Capacitor_SMD:C_0402_1005Metric") (description "Button debounce UP"))
+    (comp (ref "C9")  (value "100nF/50V X7R 0402") (footprint "Capacitor_SMD:C_0402_1005Metric") (description "Button debounce DN"))
+    (comp (ref "R1")  (value "10k 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "Pull-up LCD_CS"))
+    (comp (ref "R2")  (value "10k 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "Pull-up LCD_RST"))
+    (comp (ref "R3")  (value "10k 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "Pull-up BTN_A"))
+    (comp (ref "R4")  (value "10k 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "Pull-up BTN_B"))
+    (comp (ref "R5")  (value "10k 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "Pull-up BTN_UP"))
+    (comp (ref "R6")  (value "10k 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "Pull-up BTN_DN"))
+    (comp (ref "R7")  (value "100k 0402")  (footprint "Resistor_SMD:R_0402_1005Metric") (description "Batt divider top"))
+    (comp (ref "R8")  (value "100k 0402")  (footprint "Resistor_SMD:R_0402_1005Metric") (description "Batt divider bot"))
+    (comp (ref "R9")  (value "22R 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "USB D− termination"))
+    (comp (ref "R10") (value "22R 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "USB D+ termination"))
+    (comp (ref "R11") (value "1.2k 0402")  (footprint "Resistor_SMD:R_0402_1005Metric") (description "TP4056 charge current 1A"))
+    (comp (ref "R12") (value "10R 0402")   (footprint "Resistor_SMD:R_0402_1005Metric") (description "Backlight current limit"))
+    (comp (ref "F1")  (value "MF-MSMF050-2 500mA") (footprint "Fuse:Fuse_0805_2012Metric") (description "Polyfuse VBUS"))
+  )
+  (nets
+    (net (code "1") (name "GND")
+      (node (ref "U1") (pin "GND")) (node (ref "U2") (pin "GND"))
+      (node (ref "U3") (pin "GND")) (node (ref "U4") (pin "GND"))
+      (node (ref "J1") (pin "GND")) (node (ref "C1") (pin "2"))
+      (node (ref "C2") (pin "2"))   (node (ref "C3") (pin "2"))
+      (node (ref "C4") (pin "2"))   (node (ref "C5") (pin "2"))
+      (node (ref "C6") (pin "2"))   (node (ref "C7") (pin "2"))
+      (node (ref "C8") (pin "2"))   (node (ref "C9") (pin "2"))
+      (node (ref "R8") (pin "2"))
+    )
+    (net (code "2") (name "VCC_3V3")
+      (node (ref "U1") (pin "3V3")) (node (ref "U2") (pin "OUT"))
+      (node (ref "C1") (pin "1"))   (node (ref "C2") (pin "1"))
+      (node (ref "C3") (pin "1"))   (node (ref "R1") (pin "1"))
+      (node (ref "R2") (pin "1"))   (node (ref "R3") (pin "1"))
+      (node (ref "R4") (pin "1"))   (node (ref "R5") (pin "1"))
+      (node (ref "R6") (pin "1"))   (node (ref "R11") (pin "1"))
+    )
+    (net (code "3") (name "VCC_5V")
+      (node (ref "U2") (pin "IN"))  (node (ref "U3") (pin "IN"))
+      (node (ref "C5") (pin "1"))   (node (ref "F1") (pin "2"))
+    )
+    (net (code "4") (name "USB_VBUS")
+      (node (ref "J1") (pin "VBUS")) (node (ref "F1") (pin "1"))
+    )
+    (net (code "5") (name "VBAT")
+      (node (ref "J4") (pin "1"))   (node (ref "U3") (pin "BAT"))
+      (node (ref "R7") (pin "1"))
+    )
+    (net (code "6") (name "LCD_MOSI")
+      (node (ref "U1") (pin "IO11")) (node (ref "J2") (pin "3"))
+    )
+    (net (code "7") (name "LCD_SCLK")
+      (node (ref "U1") (pin "IO12")) (node (ref "J2") (pin "4"))
+    )
+    (net (code "8") (name "LCD_CS")
+      (node (ref "U1") (pin "IO10")) (node (ref "J2") (pin "5"))
+      (node (ref "R1") (pin "2"))
+    )
+    (net (code "9") (name "LCD_DC")
+      (node (ref "U1") (pin "IO13")) (node (ref "J2") (pin "6"))
+    )
+    (net (code "10") (name "LCD_RST")
+      (node (ref "U1") (pin "IO14")) (node (ref "J2") (pin "7"))
+      (node (ref "R2") (pin "2"))
+    )
+    (net (code "11") (name "LCD_BL")
+      (node (ref "U1") (pin "IO9"))  (node (ref "R12") (pin "1"))
+    )
+    (net (code "12") (name "I2S_BCLK")
+      (node (ref "U1") (pin "IO4"))  (node (ref "U4") (pin "BCLK"))
+    )
+    (net (code "13") (name "I2S_LRCLK")
+      (node (ref "U1") (pin "IO5"))  (node (ref "U4") (pin "LRC"))
+    )
+    (net (code "14") (name "I2S_DOUT")
+      (node (ref "U1") (pin "IO6"))  (node (ref "U4") (pin "DIN"))
+    )
+    (net (code "15") (name "AMP_SD")
+      (node (ref "U1") (pin "IO7"))  (node (ref "U4") (pin "SD"))
+    )
+    (net (code "16") (name "BTN_A")
+      (node (ref "U1") (pin "IO36")) (node (ref "SW1") (pin "1"))
+      (node (ref "R3") (pin "2"))    (node (ref "C6") (pin "1"))
+    )
+    (net (code "17") (name "BTN_B")
+      (node (ref "U1") (pin "IO35")) (node (ref "SW2") (pin "1"))
+      (node (ref "R4") (pin "2"))    (node (ref "C7") (pin "1"))
+    )
+    (net (code "18") (name "BTN_UP")
+      (node (ref "U1") (pin "IO37")) (node (ref "SW3") (pin "1"))
+      (node (ref "R5") (pin "2"))    (node (ref "C8") (pin "1"))
+    )
+    (net (code "19") (name "BTN_DN")
+      (node (ref "U1") (pin "IO38")) (node (ref "SW4") (pin "1"))
+      (node (ref "R6") (pin "2"))    (node (ref "C9") (pin "1"))
+    )
+    (net (code "20") (name "BATT_ADC")
+      (node (ref "U1") (pin "IO1"))  (node (ref "R7") (pin "2"))
+      (node (ref "R8") (pin "1"))    (node (ref "C4") (pin "1"))
+    )
+    (net (code "21") (name "USB_D_N")
+      (node (ref "J1") (pin "D-"))   (node (ref "R9") (pin "1"))
+    )
+    (net (code "22") (name "ESP_DM")
+      (node (ref "U1") (pin "GPIO19")) (node (ref "R9") (pin "2"))
+    )
+    (net (code "23") (name "USB_D_P")
+      (node (ref "J1") (pin "D+"))   (node (ref "R10") (pin "1"))
+    )
+    (net (code "24") (name "ESP_DP")
+      (node (ref "U1") (pin "GPIO20")) (node (ref "R10") (pin "2"))
+    )
+    (net (code "25") (name "CHG_STAT")
+      (node (ref "U3") (pin "CHRG")) (node (ref "U1") (pin "IO18"))
+    )
+    (net (code "26") (name "SPEAKER_OUT_P")
+      (node (ref "U4") (pin "OUT+")) (node (ref "J3") (pin "1"))
+    )
+    (net (code "27") (name "SPEAKER_OUT_N")
+      (node (ref "U4") (pin "OUT-")) (node (ref "J3") (pin "2"))
+    )
+  )
+)""",
+        "schematic_notes": (
+            "Power architecture: USB-C VBUS (5V) → polyfuse F1 → TP4056 charger (charges Li-Po via J4) "
+            "and AMS1117-3.3 LDO (powers ESP32-S3 and peripherals). "
+            "Display connects via FFC J2 on SPI2 host (IO10-IO14). "
+            "Audio path: ESP32-S3 I2S (IO4/IO5/IO6) → MAX98357A → 8Ω speaker on J3. "
+            "Amp enable (IO7 AMP_SD) must go high AFTER I2S clock is stable to prevent pop. "
+            "All four buttons are active-low with hardware debounce (100nF + 10kΩ pull-up). "
+            "Battery voltage is monitored via a 1:2 resistor divider on ADC1 CH0 (IO1). "
+            "Antenna keepout: keep all copper 3mm away from the ESP32-S3 module's chip antenna end. "
+            "_(Mock PCB — set LLM_PROVIDER=anthropic for schematic generated from your exact spec and BOM.)_"
+        ),
+    }
+
 
 def _mock_esp32_firmware(mcu_name: str) -> str:
     return f"""\

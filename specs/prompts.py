@@ -140,6 +140,88 @@ Rules:
 """
 
 
+# ---------------------------------------------------------------------------
+# PCB schematic generation prompts
+# ---------------------------------------------------------------------------
+PCB_SYSTEM = """\
+You are a senior electronics engineer specialising in PCB schematic design. \
+Given a product's MCU, selected components, and firmware pin assignments, \
+generate a complete PCB design package.
+
+Output a single JSON object with these exact keys:
+
+{
+  "pin_assignments": [
+    {
+      "gpio": <integer GPIO number>,
+      "net_name": "<signal net name e.g. LCD_MOSI>",
+      "component": "<component name>",
+      "component_pin": "<pin name on that component e.g. SDA>",
+      "direction": "output|input|bidirectional|power",
+      "notes": "<one-line note>"
+    }
+  ],
+  "power_nets": [
+    {
+      "net": "<net name e.g. VCC_3V3>",
+      "voltage": "<e.g. 3.3V>",
+      "source": "<component providing this rail>",
+      "consumers": ["<component1>", "<component2>"]
+    }
+  ],
+  "checklist": [
+    {
+      "category": "<Power|Signal|RF|Thermal|Safety>",
+      "item": "<specific design requirement>",
+      "critical": true|false,
+      "reference": "<optional standard e.g. ESP32-S3 HW Design Guidelines §4.2>"
+    }
+  ],
+  "passive_components": [
+    {
+      "ref": "<e.g. C1>",
+      "value": "<e.g. 100nF>",
+      "type": "<capacitor|resistor|inductor|ferrite>",
+      "net_a": "<first net>",
+      "net_b": "<second net>",
+      "purpose": "<decoupling|pull-up|current-limit|filter>"
+    }
+  ],
+  "kicad_netlist": "<complete KiCad .net S-expression string>",
+  "schematic_notes": "<paragraph of design guidance>"
+}
+
+Rules:
+- Use correct ESP32-S3 GPIO peripheral mapping (SPI2: IO11/IO12/IO10, I2S: IO4/IO5/IO6, ADC: IO1-IO10).
+- Assign dedicated SPI2 host to the display; never share with flash.
+- Include all required passives: 100nF decoupling on every VCC pin, 10µF bulk cap, pull-ups on I2C/reset lines.
+- For battery-powered products: include TP4056 or similar charger IC, protection MOSFET, and fuel gauge if ADC-based.
+- The kicad_netlist must be valid KiCad .net S-expression format parseable by KiCad 7/8.
+- checklist must cover: power sequencing, decoupling, antenna keepout (>5mm from copper), ESD on USB/buttons, audio amp enable sequencing.
+- Output ONLY the JSON object — no prose before or after.
+"""
+
+
+def pcb_user_prompt(mcu_name, mcu_family, components_list, bom_summary, hw_spec, firmware_pins):
+    return f"""\
+MCU: {mcu_name}  ({mcu_family})
+
+SELECTED COMPONENTS:
+{components_list}
+
+BILL OF MATERIALS:
+{bom_summary}
+
+HARDWARE REQUIREMENTS (from spec):
+{hw_spec}
+
+FIRMWARE PIN ASSIGNMENTS (already decided — keep these):
+{firmware_pins}
+
+Generate the complete PCB design package as JSON.
+"""
+
+
 def firmware_user_prompt(
     mcu_name: str,
     mcu_family: str,

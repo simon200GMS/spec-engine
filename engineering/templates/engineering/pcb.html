@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · PCB Schematic{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>AI PCB Schematic Package</h2>
+
+    {% if not mcu %}
+      <div class="card">
+        <p class="empty">
+          No microcontroller selected yet.<br>
+          Go to <a href="{% url 'engineering:hardware' project.pk %}">Hardware</a>
+          and select an MCU — then come back here to generate the schematic.
+        </p>
+      </div>
+
+    {% elif schematic %}
+
+      <div class="card" style="margin-bottom:16px;">
+        <p>
+          <strong>{{ schematic_file.title }}</strong><br>
+          <span class="meta">Generated {{ schematic_file.uploaded_at|date:"M j, Y g:i A" }}</span>
+        </p>
+        <div class="toolbar" style="margin-top:10px;">
+          <a class="btn" href="{{ schematic_file.file.url }}" download>Download JSON package</a>
+          <form method="post" action="{% url 'engineering:generate_pcb' project.pk %}"
+                style="display:inline;"
+                onsubmit="return confirm('Regenerate schematic? The existing file will be replaced.');">
+            {% csrf_token %}
+            <button class="btn btn-secondary" type="submit">Regenerate</button>
+          </form>
+        </div>
+      </div>
+
+      {# --- Pin assignment table --- #}
+      {% if schematic.pin_assignments %}
+        <div class="card" style="margin-bottom:16px;">
+          <h3>GPIO Pin Assignments</h3>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              <thead>
+                <tr style="background:var(--surface-2,#f5f5f5);text-align:left;">
+                  <th style="padding:6px 10px;">GPIO</th>
+                  <th style="padding:6px 10px;">Net</th>
+                  <th style="padding:6px 10px;">Component</th>
+                  <th style="padding:6px 10px;">Pin</th>
+                  <th style="padding:6px 10px;">Dir</th>
+                  <th style="padding:6px 10px;">Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for pa in schematic.pin_assignments %}
+                  <tr style="border-top:1px solid var(--border,#e5e7eb);">
+                    <td style="padding:5px 10px;font-weight:600;">{{ pa.gpio }}</td>
+                    <td style="padding:5px 10px;font-family:monospace;font-size:12px;">{{ pa.net_name }}</td>
+                    <td style="padding:5px 10px;">{{ pa.component }}</td>
+                    <td style="padding:5px 10px;font-family:monospace;font-size:12px;">{{ pa.component_pin }}</td>
+                    <td style="padding:5px 10px;">
+                      <span class="badge {% if pa.direction == 'output' %}ready{% elif pa.direction == 'input' %}pending{% else %}review{% endif %}">
+                        {{ pa.direction }}
+                      </span>
+                    </td>
+                    <td style="padding:5px 10px;color:var(--text-muted,#6b7280);font-size:12px;">{{ pa.notes }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endif %}
+
+      {# --- Power nets --- #}
+      {% if schematic.power_nets %}
+        <div class="card" style="margin-bottom:16px;">
+          <h3>Power Nets</h3>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              <thead>
+                <tr style="background:var(--surface-2,#f5f5f5);text-align:left;">
+                  <th style="padding:6px 10px;">Net</th>
+                  <th style="padding:6px 10px;">Voltage</th>
+                  <th style="padding:6px 10px;">Source</th>
+                  <th style="padding:6px 10px;">Consumers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for pn in schematic.power_nets %}
+                  <tr style="border-top:1px solid var(--border,#e5e7eb);">
+                    <td style="padding:5px 10px;font-family:monospace;font-weight:600;">{{ pn.net }}</td>
+                    <td style="padding:5px 10px;">{{ pn.voltage }}</td>
+                    <td style="padding:5px 10px;">{{ pn.source }}</td>
+                    <td style="padding:5px 10px;font-size:12px;color:var(--text-muted,#6b7280);">{{ pn.consumers|join:", " }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endif %}
+
+      {# --- Design checklist --- #}
+      {% if schematic.checklist %}
+        <div class="card" style="margin-bottom:16px;">
+          <h3>Design Checklist
+            <span class="meta" style="font-size:13px;font-weight:400;">
+              — {{ schematic.checklist|length }} items
+            </span>
+          </h3>
+          {% regroup schematic.checklist by category as grouped_checks %}
+          {% for group in grouped_checks %}
+            <h4 style="margin:12px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted,#6b7280);">{{ group.grouper }}</h4>
+            <ul style="list-style:none;padding:0;margin:0 0 8px;">
+              {% for item in group.list %}
+                <li style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px solid var(--border,#e5e7eb);">
+                  <span style="flex-shrink:0;margin-top:2px;">
+                    {% if item.critical %}🔴{% else %}🟡{% endif %}
+                  </span>
+                  <span style="font-size:13px;line-height:1.5;">
+                    {{ item.item }}
+                    {% if item.reference %}
+                      <span class="meta" style="font-size:11px;margin-left:6px;">{{ item.reference }}</span>
+                    {% endif %}
+                  </span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endfor %}
+          <p class="help" style="margin-top:8px;">🔴 Critical &nbsp;|&nbsp; 🟡 Recommended</p>
+        </div>
+      {% endif %}
+
+      {# --- Passive components --- #}
+      {% if schematic.passive_components %}
+        <div class="card" style="margin-bottom:16px;">
+          <h3>Passive Components
+            <span class="meta" style="font-size:13px;font-weight:400;">
+              — {{ schematic.passive_components|length }} parts
+            </span>
+          </h3>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              <thead>
+                <tr style="background:var(--surface-2,#f5f5f5);text-align:left;">
+                  <th style="padding:6px 10px;">Ref</th>
+                  <th style="padding:6px 10px;">Value</th>
+                  <th style="padding:6px 10px;">Type</th>
+                  <th style="padding:6px 10px;">Net A</th>
+                  <th style="padding:6px 10px;">Net B</th>
+                  <th style="padding:6px 10px;">Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for pc in schematic.passive_components %}
+                  <tr style="border-top:1px solid var(--border,#e5e7eb);">
+                    <td style="padding:5px 10px;font-weight:600;font-family:monospace;">{{ pc.ref }}</td>
+                    <td style="padding:5px 10px;">{{ pc.value }}</td>
+                    <td style="padding:5px 10px;color:var(--text-muted,#6b7280);">{{ pc.type }}</td>
+                    <td style="padding:5px 10px;font-family:monospace;font-size:12px;">{{ pc.net_a }}</td>
+                    <td style="padding:5px 10px;font-family:monospace;font-size:12px;">{{ pc.net_b }}</td>
+                    <td style="padding:5px 10px;font-size:12px;color:var(--text-muted,#6b7280);">{{ pc.purpose }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endif %}
+
+      {# --- KiCad netlist --- #}
+      {% if schematic.kicad_netlist %}
+        <div class="card" style="padding:0;">
+          <div style="padding:12px 16px 8px;border-bottom:1px solid var(--border,#e5e7eb);">
+            <h3 style="margin:0;">KiCad Netlist <span class="meta" style="font-size:13px;font-weight:400;">(.net S-expression)</span></h3>
+          </div>
+          <pre style="margin:0;padding:14px 18px;overflow-x:auto;font-size:11px;line-height:1.5;max-height:400px;overflow-y:auto;"><code>{{ schematic.kicad_netlist }}</code></pre>
+          <div style="padding:10px 16px;border-top:1px solid var(--border,#e5e7eb);">
+            <p class="help" style="margin:0;">In KiCad: <strong>File → Import → Netlist</strong> — select <em>KiCad</em> format.</p>
+          </div>
+        </div>
+      {% endif %}
+
+    {% else %}
+      {# --- No schematic yet --- #}
+      <div class="card">
+        <p>
+          MCU detected: <strong>{{ mcu.display_name }}</strong><br>
+          <span class="meta">SDK: {{ mcu_family }}</span>
+        </p>
+        <p>
+          The AI PCB Agent will read your selected components, BOM, hardware requirements,
+          and firmware pin assignments to generate a complete schematic package:
+          GPIO pin table, power nets, passive component list, design checklist,
+          and a KiCad .net netlist you can import directly.
+        </p>
+        <p class="help">
+          For best results, generate firmware first — the agent will use the pin
+          assignments already decided there.
+        </p>
+        <form method="post" action="{% url 'engineering:generate_pcb' project.pk %}">
+          {% csrf_token %}
+          <button class="btn" type="submit">Generate schematic package</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="card">
+      <h3>What is generated</h3>
+      <ul style="padding-left:18px;line-height:1.8;font-size:14px;">
+        <li><strong>GPIO pin table</strong> — every peripheral mapped to an MCU pin with net name and direction</li>
+        <li><strong>Power nets</strong> — rails, voltages, sources, and consumers</li>
+        <li><strong>Passive components</strong> — decoupling caps, pull-ups, series resistors with reference designators</li>
+        <li><strong>Design checklist</strong> — antenna keepout, ESD, decoupling, USB termination, audio pop prevention</li>
+        <li><strong>KiCad netlist</strong> — .net S-expression importable into KiCad 7 / 8</li>
+      </ul>
+
+      <h3 style="margin-top:16px;">How to use in KiCad</h3>
+      <ol style="padding-left:18px;line-height:1.8;font-size:14px;">
+        <li>Download the JSON package — the <code>kicad_netlist</code> field contains the .net file.</li>
+        <li>Open KiCad 8 → your project → Schematic Editor.</li>
+        <li>Place the component footprints listed in the netlist.</li>
+        <li>Go to <strong>File → Import → Netlist</strong> → select KiCad format.</li>
+        <li>Paste or load the netlist — KiCad will wire up the components.</li>
+        <li>Run ERC and fix any conflicts (the checklist flags the common ones).</li>
+      </ol>
+
+      <h3 style="margin-top:16px;">Limitations</h3>
+      <p class="help">
+        This is a <em>schematic netlist</em> — component connections and pin assignments.
+        PCB layout (trace routing, component placement, copper pour) must be done manually
+        in KiCad's PCB editor after importing the netlist.
+      </p>
+    </div>
+
+    {% if schematic and schematic.schematic_notes %}
+      <div class="card" style="margin-top:12px;">
+        <h3>Design Notes</h3>
+        <p style="font-size:13px;line-height:1.65;">{{ schematic.schematic_notes }}</p>
+      </div>
+    {% endif %}
+
+    {% if schematic_file %}
+      <div class="card" style="margin-top:12px;">
+        <h3>Refine with AI</h3>
+        <p class="help">Ask the AI Assistant about specific schematic decisions.</p>
+        <a class="btn" href="{% url 'engineering:assistant' project.pk %}">Open AI Assistant</a>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

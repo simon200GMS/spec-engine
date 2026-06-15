@@ -449,6 +449,42 @@ def generate_firmware(request, pk):
 
 
 # ---------------------------------------------------------------------------
+# AI PCB Schematic generation
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def pcb(request, pk):
+    project, ctx = _project_ctx(request, pk, "pcb")
+    from . import pcb as pcb_service
+    from . import firmware as fw_service
+    pf, data = pcb_service.get_latest(project)
+    mcu = project.components.filter(category=ComponentCategory.MCU).first()
+    mcu_family = fw_service.detect_mcu_family(mcu.display_name) if mcu else None
+    ctx.update({
+        "schematic_file": pf,
+        "schematic": data,
+        "mcu": mcu,
+        "mcu_family": mcu_family,
+    })
+    return render(request, "engineering/pcb.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def generate_pcb(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    from . import pcb as pcb_service
+    try:
+        pf, data = pcb_service.generate(project, request.user)
+        pin_count = len(data.get("pin_assignments", []))
+        messages.success(request, f"PCB schematic generated: {pin_count} pin assignments + KiCad netlist.")
+    except RuntimeError as exc:
+        messages.error(request, str(exc))
+    return redirect("engineering:pcb", pk=pk)
+
+
+# ---------------------------------------------------------------------------
 # Assignment (managers)
 # ---------------------------------------------------------------------------
 @require_POST

@@ -72,6 +72,37 @@ class LLMProvider(ABC):
             raise LLMError("Provider did not return a valid specification payload.")
         return data
 
+    def generate_pcb_schematic(
+        self,
+        mcu_name: str,
+        mcu_family: str,
+        components_list: str,
+        bom_summary: str,
+        hw_spec: str,
+        firmware_pins: str,
+    ) -> dict:
+        """Generate PCB pin assignments, design checklist, and KiCad netlist.
+
+        Returns a parsed dict with keys: pin_assignments, power_nets,
+        checklist, passive_components, kicad_netlist, schematic_notes.
+        """
+        raw = self.complete(
+            system=prompts.PCB_SYSTEM,
+            user=prompts.pcb_user_prompt(
+                mcu_name=mcu_name,
+                mcu_family=mcu_family,
+                components_list=components_list,
+                bom_summary=bom_summary,
+                hw_spec=hw_spec,
+                firmware_pins=firmware_pins,
+            ),
+            max_tokens=6000,
+        )
+        data = _extract_json(raw)
+        if not isinstance(data, dict) or "pin_assignments" not in data:
+            raise LLMError("PCB provider did not return a valid schematic payload.")
+        return data
+
     def generate_firmware(
         self,
         mcu_name: str,

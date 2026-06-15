@@ -57,6 +57,25 @@ def _firmware_suggest(project):
     )
 
 
+def _pcb_suggest(project):
+    from engineering.models import ComponentCategory, ProjectFile
+    mcu = project.components.filter(category=ComponentCategory.MCU).first()
+    if not mcu:
+        return "No MCU selected yet. Add a microcontroller on the Hardware tab first."
+    existing = project.files.filter(kind=ProjectFile.Kind.SCHEMATIC).first()
+    if existing:
+        return (
+            f"PCB schematic already generated for {mcu.display_name}. "
+            f"Run again to regenerate with the latest spec and BOM."
+        )
+    pin_count = project.components.count()
+    return (
+        f"Would generate a PCB schematic package for **{mcu.display_name}** — "
+        f"GPIO pin table, decoupling network, design checklist, and a KiCad netlist "
+        f"covering {pin_count} selected component(s)."
+    )
+
+
 def register_all():
     register(AgentSpec("compliance", "Compliance Agent",
                        "Scope required certifications from markets & product class.",
@@ -73,3 +92,6 @@ def register_all():
     register(AgentSpec("firmware", "Firmware Agent",
                        "Generate chip-specific firmware from the product spec and BOM.",
                        _firmware_suggest, agents.firmware_agent))
+    register(AgentSpec("pcb", "PCB Agent",
+                       "Generate GPIO pin table, passive components, checklist, and KiCad netlist.",
+                       _pcb_suggest, agents.pcb_agent))

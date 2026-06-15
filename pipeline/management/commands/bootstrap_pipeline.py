@@ -29,6 +29,7 @@ AGENTS = [
     ("dfm_agent", "DFM Agent", AgentIdentity.Kind.DFM),
     ("pm_agent", "Program-Manager Agent", AgentIdentity.Kind.PM),
     ("firmware_agent", "Firmware Agent", AgentIdentity.Kind.FIRMWARE),
+    ("pcb_agent", "PCB Agent", AgentIdentity.Kind.PCB),
 ]
 
 # Map an owner Profile.role onto a participant role for backfill.
@@ -67,7 +68,7 @@ class Command(BaseCommand):
 
         # 2b) Agent runtime: default policies (L1 SUGGEST) + day-1 triggers
         from pipeline.models import AgentPolicy, AgentTrigger, Autonomy
-        for agent_key in ["compliance", "sourcing", "dfm", "pm", "firmware"]:
+        for agent_key in ["compliance", "sourcing", "dfm", "pm", "firmware", "pcb"]:
             AgentPolicy.objects.get_or_create(
                 agent_key=agent_key, project=None,
                 defaults={"autonomy": Autonomy.SUGGEST, "monthly_budget_usd": 20},
@@ -84,6 +85,10 @@ class Command(BaseCommand):
         # Firmware agent: suggest when MCU component is selected/changed
         AgentTrigger.objects.get_or_create(
             agent_key="firmware", kind=AgentTrigger.Kind.EVENT, verb="component.changed",
+            project=None, defaults={"enabled": True})
+        # PCB agent: suggest when a file (firmware) is uploaded
+        AgentTrigger.objects.get_or_create(
+            agent_key="pcb", kind=AgentTrigger.Kind.EVENT, verb="file.uploaded",
             project=None, defaults={"enabled": True})
 
         # 3) Platform org + a couple of vetted vendor orgs (so RFQ invites have options)

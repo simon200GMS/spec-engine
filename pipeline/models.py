@@ -255,6 +255,7 @@ class AgentIdentity(models.Model):
         PM = "pm", "Program-manager agent"
         SPEC = "spec", "Specification agent"
         FIRMWARE = "firmware", "Firmware agent"
+        PCB = "pcb", "PCB schematic agent"
 
     key = models.CharField(max_length=40, unique=True)
     display_name = models.CharField(max_length=120)
