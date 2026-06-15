@@ -341,12 +341,14 @@ try {
 
   // Place surface elements from AI specs
   let btnIndex = 0;
-  for (const c of (specs.cutouts || [])) {
-    const face = c.face || 'front';
+  const cutouts = specs.cutouts || [];
+  status.textContent = `Building… (${cutouts.length} components)`;
+  for (const c of cutouts) {
+    const face = (c.face || 'front').toLowerCase().replace(/[^a-z]/g, '');
     const xp   = c.x_pct ?? 0.5;
     const yp   = c.y_pct ?? 0.5;
-    const cw   = c.width_mm  || 8;
-    const ch   = c.height_mm || 8;
+    const cw   = Math.max(c.width_mm  || 8, 6);
+    const ch   = Math.max(c.height_mm || 8, 6);
     const name = (c.name || '').toLowerCase();
     const type = (c.type || 'rect').toLowerCase();
 
@@ -423,7 +425,7 @@ try {
   controls.target.set(0, 0, 0);
   controls.update();
 
-  status.textContent = 'Interactive — drag to rotate, scroll to zoom';
+  status.textContent = `Interactive — drag to rotate, scroll to zoom · ${cutouts.length} components`;
 } catch(err) {
   status.textContent = 'Error: ' + err.message;
   console.error('Product viewer error:', err);
