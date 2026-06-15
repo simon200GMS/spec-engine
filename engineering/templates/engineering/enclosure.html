@@ -155,51 +155,58 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-// ── Load specs from server ────────────────────────────────────────────────
+// ── Load specs ────────────────────────────────────────────────────────────
 let specs = {};
 try { specs = JSON.parse(document.getElementById('specs-data').textContent) || {}; }
 catch(e) { console.error('specs parse error', e); }
-const W      = specs.width_mm  || 110;
-const D      = specs.depth_mm  || 65;
-const H      = specs.height_mm || 38;
-const WALL   = specs.wall_mm   || 2.5;
-const H2     = H / 2;   // each shell is half the total height
-const GAP    = 10;      // visual gap between the two shells
 
-// Group cutouts by face name
-const byFace = {};
-for (const c of (specs.cutouts || [])) {
-  (byFace[c.face] = byFace[c.face] || []).push(c);
-}
+const W  = specs.width_mm  || 110;
+const D  = specs.depth_mm  || 65;
+const H  = specs.height_mm || 38;
 
 // ── Scene setup ───────────────────────────────────────────────────────────
-const canvas   = document.getElementById('enc-canvas');
-const status   = document.getElementById('viewer-status');
-
-// Force canvas to a known pixel size before creating renderer
+const canvas = document.getElementById('enc-canvas');
+const status = document.getElementById('viewer-status');
 canvas.width  = canvas.offsetWidth  || 800;
 canvas.height = canvas.offsetHeight || 420;
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(canvas.width, canvas.height, false);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.setClearColor(0x1a1a2e);
 
 const scene  = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, canvas.width / canvas.height, 0.1, 2000);
-camera.up.set(0, 0, 1);
+scene.fog = new THREE.Fog(0x1a1a2e, 400, 900);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-const sun = new THREE.DirectionalLight(0xffffff, 1.1);
-sun.position.set(200, -200, 300);
-scene.add(sun);
-const fill2 = new THREE.DirectionalLight(0x99aaff, 0.4);
-fill2.position.set(-100, 150, 80);
-scene.add(fill2);
+const camera = new THREE.PerspectiveCamera(42, canvas.width / canvas.height, 0.5, 2000);
 
+// ── Studio lighting ───────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x334466, 1.2));
+
+const key = new THREE.DirectionalLight(0xfff5e0, 3.5);
+key.position.set(W * 0.8, -D * 1.2, H * 3);
+key.castShadow = true;
+scene.add(key);
+
+const fill = new THREE.DirectionalLight(0x4488cc, 1.2);
+fill.position.set(-W * 1.5, D * 0.5, H * 1.5);
+scene.add(fill);
+
+const rim = new THREE.DirectionalLight(0xffffff, 1.8);
+rim.position.set(0, D * 2, -H * 0.5);
+scene.add(rim);
+
+// ── Controls ──────────────────────────────────────────────────────────────
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.07;
+controls.dampingFactor = 0.06;
+controls.minDistance = 60;
+controls.maxDistance = 600;
 
 function resize() {
   const w = canvas.clientWidth || 800, h = canvas.clientHeight || 420;
@@ -210,106 +217,209 @@ function resize() {
 resize();
 new ResizeObserver(resize).observe(canvas);
 
-// ── Face builder with real holes ──────────────────────────────────────────
-// origin  = world (x,y,z) of the face's (0,0) corner
-// uAxis   = world direction for face's local X (width)
-// vAxis   = world direction for face's local Y (height going up/along face)
-// fw, fh  = face width and height in mm
-// cutouts = list of cutout specs whose x_pct/y_pct reference this face
-function buildFace(origin, uAxis, vAxis, fw, fh, cutouts, mat) {
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0); shape.lineTo(fw, 0); shape.lineTo(fw, fh); shape.lineTo(0, fh); shape.closePath();
+// ── Materials ─────────────────────────────────────────────────────────────
+const matBody = new THREE.MeshStandardMaterial({
+  color: 0xff6b00, roughness: 0.35, metalness: 0.08,
+});
+const matDark = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.7 });
+const matGrille = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8, metalness: 0.1 });
+const matScreen = new THREE.MeshStandardMaterial({
+  color: 0x001133, roughness: 0.1, metalness: 0.3,
+  emissive: 0x0033aa, emissiveIntensity: 0.6,
+});
+const matLED = new THREE.MeshStandardMaterial({
+  color: 0x00ff88, roughness: 0.3,
+  emissive: 0x00ff88, emissiveIntensity: 1.4,
+});
+const matChrome = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.15, metalness: 0.9 });
+const matMic = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.9 });
 
-  for (const c of (cutouts || [])) {
-    const cx = c.x_pct * fw, cy = c.y_pct * fh;
-    const hole = new THREE.Path();
-    if (c.type === 'circle') {
-      hole.absarc(cx, cy, Math.min(c.width_mm, c.height_mm) / 2, 0, Math.PI * 2, true);
-    } else {
-      const hw = c.width_mm / 2, hh = c.height_mm / 2;
-      // clockwise winding — required for ShapeGeometry holes
-      hole.moveTo(cx - hw, cy - hh); hole.lineTo(cx - hw, cy + hh);
-      hole.lineTo(cx + hw, cy + hh); hole.lineTo(cx + hw, cy - hh);
-      hole.closePath();
-    }
-    shape.holes.push(hole);
+const btnColors = [0xff2222, 0x2255ff, 0x22cc22, 0xffcc00, 0xcc22cc, 0x22cccc];
+const btnMats   = btnColors.map(c => new THREE.MeshStandardMaterial({
+  color: c, roughness: 0.4, metalness: 0.05,
+}));
+
+// ── Helper: thin panel sitting on a face ──────────────────────────────────
+// face = 'front'|'back'|'top'|'bottom'|'left'|'right'
+// x_pct, y_pct = position as fraction of that face's width/height
+// w, h = size in mm; thick = panel thickness in mm
+function surfacePanel(face, xPct, yPct, w, h, thick, mat) {
+  const geo = new THREE.BoxGeometry(w, h, thick);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  const cx = W / 2, cy = D / 2, cz = H / 2;
+  const bump = thick / 2 + 0.3; // just outside body surface
+
+  switch(face) {
+    case 'front':
+      mesh.position.set(xPct * W - W/2 + cx, cy - D/2 + bump, yPct * H - H/2 + cz);
+      mesh.rotation.y = Math.PI / 2;
+      break;
+    case 'back':
+      mesh.position.set(xPct * W - W/2 + cx, cy + D/2 - bump, yPct * H - H/2 + cz);
+      mesh.rotation.y = -Math.PI / 2;
+      break;
+    case 'top':
+      mesh.position.set(xPct * W - W/2 + cx, yPct * D - D/2 + cy, cz + H/2 - bump);
+      mesh.rotation.x = -Math.PI / 2;
+      break;
+    case 'bottom':
+      mesh.position.set(xPct * W - W/2 + cx, yPct * D - D/2 + cy, cz - H/2 + bump);
+      mesh.rotation.x = Math.PI / 2;
+      break;
+    case 'left':
+      mesh.position.set(cx - W/2 + bump, xPct * D - D/2 + cy, yPct * H - H/2 + cz);
+      break;
+    case 'right':
+      mesh.position.set(cx + W/2 - bump, xPct * D - D/2 + cy, yPct * H - H/2 + cz);
+      mesh.rotation.y = Math.PI;
+      break;
   }
-
-  const geo = new THREE.ShapeGeometry(shape, 32);
-
-  // Remap flat 2D vertices → 3D world space using origin + u + v axes
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i), v = pos.getY(i);
-    pos.setXYZ(i,
-      origin[0] + u * uAxis[0] + v * vAxis[0],
-      origin[1] + u * uAxis[1] + v * vAxis[1],
-      origin[2] + u * uAxis[2] + v * vAxis[2]
-    );
-  }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  return new THREE.Mesh(geo, mat);
+  return mesh;
 }
 
-// ── Shell builder ─────────────────────────────────────────────────────────
-// isTop=false → bottom shell (open top, USB-C on floor)
-// isTop=true  → top shell   (open bottom, speaker/buttons/mic on faces)
-function buildShell(zBase, isTop, mat) {
+// ── Speaker grille dot pattern ────────────────────────────────────────────
+function buildGrille(face, xPct, yPct, gW, gH) {
   const grp = new THREE.Group();
-  const Hs  = H2;  // height of this shell
-
-  // Face declarations: [origin, uAxis, vAxis, fw, fh, face_name]
-  // Horizontal (XY plane): u=(1,0,0), v=(0,1,0)
-  // Front wall (y=0):      u=(1,0,0), v=(0,0,1)
-  // Back wall  (y=D):      u=(1,0,0), v=(0,0,1)  placed at y=D
-  // Left wall  (x=0):      u=(0,1,0), v=(0,0,1)
-  // Right wall (x=W):      u=(0,1,0), v=(0,0,1)  placed at x=W
-
-  const faceDefs = [
-    // [origin,         uAxis,    vAxis,    fw,  fh,  face_name,  onlyFor]
-    [[0, 0, zBase],    [1,0,0], [0,1,0],  W,   D,   'bottom',   'bot'],  // floor of bottom shell
-    [[0, 0, zBase+Hs],[1,0,0], [0,1,0],  W,   D,   'top',      'top'],  // ceiling of top shell
-    [[0, 0, zBase],   [1,0,0], [0,0,1],  W,   Hs,  'front',    'both'], // front wall
-    [[0, D, zBase],   [1,0,0], [0,0,1],  W,   Hs,  'back',     'both'], // back wall
-    [[0, 0, zBase],   [0,1,0], [0,0,1],  D,   Hs,  'left',     'both'], // left wall
-    [[W, 0, zBase],   [0,1,0], [0,0,1],  D,   Hs,  'right',    'both'], // right wall
-  ];
-
-  for (const [origin, uAxis, vAxis, fw, fh, faceName, onlyFor] of faceDefs) {
-    if (onlyFor === 'bot' && isTop)  continue;  // top shell has no floor
-    if (onlyFor === 'top' && !isTop) continue;  // bottom shell has no ceiling
-    grp.add(buildFace(origin, uAxis, vAxis, fw, fh, byFace[faceName], mat));
+  // backing panel
+  grp.add(surfacePanel(face, xPct, yPct, gW, gH, 1.5, matGrille));
+  // dot grid
+  const cols = Math.max(2, Math.floor(gW / 5));
+  const rows = Math.max(2, Math.floor(gH / 5));
+  const spX  = gW / (cols + 1);
+  const spY  = gH / (rows + 1);
+  for (let r = 1; r <= rows; r++) {
+    for (let c = 1; c <= cols; c++) {
+      const dot = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.2, 1.2, 2.5, 8),
+        matDark
+      );
+      // position relative to backing panel center — offset dots over panel
+      const dx = (c * spX - gW / 2);
+      const dy = (r * spY - gH / 2);
+      const p  = surfacePanel(face, xPct, yPct, gW, gH, 2.5, matDark);
+      // displace dot within local face space
+      // simplest: just offset in the face's tangent plane
+      const faceDir = getFaceTangentOffset(face, dx, dy);
+      dot.position.copy(p.position).add(faceDir);
+      dot.rotation.copy(p.rotation);
+      grp.add(dot);
+    }
   }
-
-  // Edge outline for clarity
-  const boxGeo = new THREE.BoxGeometry(W, D, Hs);
-  boxGeo.translate(W/2, D/2, zBase + Hs/2);
-  const edges = new THREE.EdgesGeometry(boxGeo);
-  grp.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff, opacity: 0.25, transparent: true })));
-
   return grp;
 }
 
-// ── Build both shells ─────────────────────────────────────────────────────
+function getFaceTangentOffset(face, dx, dy) {
+  switch(face) {
+    case 'front': case 'back': return new THREE.Vector3(dx, 0, dy);
+    case 'top':   case 'bottom': return new THREE.Vector3(dx, dy, 0);
+    case 'left':  case 'right':  return new THREE.Vector3(0, dx, dy);
+    default: return new THREE.Vector3(dx, dy, 0);
+  }
+}
+
+// ── Build product ─────────────────────────────────────────────────────────
 try {
-  const matTop = new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 90, specular: 0x334466, side: THREE.DoubleSide });
-  const matBot = new THREE.MeshPhongMaterial({ color: 0x22c55e, shininess: 90, specular: 0x224433, side: THREE.DoubleSide });
+  const group = new THREE.Group();
 
-  scene.add(buildShell(0,        false, matBot));
-  scene.add(buildShell(H2 + GAP, true,  matTop));
+  // Main body — rounded box
+  const radius = Math.min(W, D, H) * 0.09;
+  const bodyGeo = new RoundedBoxGeometry(W, D, H, 4, radius);
+  const body = new THREE.Mesh(bodyGeo, matBody);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
 
-  const totalH = H + GAP;
-  const cx = W / 2, cy = D / 2, cz = totalH / 2;
-  const maxDim = Math.max(W, D, totalH);
-  camera.position.set(cx + maxDim * 1.4, cy - maxDim * 1.6, cz + maxDim * 0.9);
-  camera.lookAt(cx, cy, cz);
-  controls.target.set(cx, cy, cz);
+  // Place surface elements from AI specs
+  let btnIndex = 0;
+  for (const c of (specs.cutouts || [])) {
+    const face = c.face || 'front';
+    const xp   = c.x_pct ?? 0.5;
+    const yp   = c.y_pct ?? 0.5;
+    const cw   = c.width_mm  || 8;
+    const ch   = c.height_mm || 8;
+    const name = (c.name || '').toLowerCase();
+    const type = (c.type || 'rect').toLowerCase();
+
+    if (name.includes('speaker') || name.includes('grille')) {
+      group.add(buildGrille(face, xp, yp, cw, ch));
+
+    } else if (name.includes('button') || name.includes('btn') || name.includes('effect') || name.includes('key')) {
+      const mat = btnMats[btnIndex % btnMats.length]; btnIndex++;
+      const r   = Math.min(cw, ch) / 2;
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 3, 16), mat);
+      btn.castShadow = true;
+      const panel = surfacePanel(face, xp, yp, cw, ch, 3, mat);
+      btn.position.copy(panel.position);
+      btn.rotation.copy(panel.rotation);
+      group.add(btn);
+
+    } else if (name.includes('screen') || name.includes('oled') || name.includes('lcd') || name.includes('display')) {
+      group.add(surfacePanel(face, xp, yp, cw, ch, 1, matScreen));
+      // glow ring
+      const glow = new THREE.Mesh(
+        new THREE.BoxGeometry(cw + 2, ch + 2, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0x0066ff, emissive: 0x0044cc, emissiveIntensity: 0.4, transparent: true, opacity: 0.5 })
+      );
+      const screenPanel = surfacePanel(face, xp, yp, cw, ch, 0.5, matScreen);
+      glow.position.copy(screenPanel.position);
+      glow.rotation.copy(screenPanel.rotation);
+      group.add(glow);
+
+    } else if (name.includes('led')) {
+      const r   = Math.min(cw, ch) / 2;
+      const led = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 12), matLED);
+      led.castShadow = false;
+      const ref = surfacePanel(face, xp, yp, cw, ch, r * 2, matLED);
+      led.position.copy(ref.position);
+      group.add(led);
+      // point light for glow
+      const pt = new THREE.PointLight(0x00ff88, 0.6, 40);
+      pt.position.copy(ref.position);
+      group.add(pt);
+
+    } else if (name.includes('usb') || name.includes('charge') || name.includes('power')) {
+      group.add(surfacePanel(face, xp, yp, cw, ch, 1, matChrome));
+
+    } else if (name.includes('mic') || name.includes('microphone')) {
+      const r = Math.min(cw, ch) / 2;
+      const mic = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2, 16), matMic);
+      const ref = surfacePanel(face, xp, yp, cw, ch, 2, matMic);
+      mic.position.copy(ref.position);
+      mic.rotation.copy(ref.rotation);
+      group.add(mic);
+
+    } else {
+      // generic cutout panel
+      group.add(surfacePanel(face, xp, yp, cw, ch, 1, matDark));
+    }
+  }
+
+  // Ground shadow plane
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(W * 6, D * 6),
+    new THREE.MeshStandardMaterial({ color: 0x0d0d1a, roughness: 1 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -H / 2 - 8;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  scene.add(group);
+
+  // Camera — show front-top-side corner
+  const maxDim = Math.max(W, D, H);
+  camera.position.set(W * 0.9, -D * 1.5, H * 1.2);
+  camera.lookAt(0, 0, 0);
+  controls.target.set(0, 0, 0);
   controls.update();
-  status.textContent = 'Interactive — drag to rotate';
+
+  status.textContent = 'Interactive — drag to rotate, scroll to zoom';
 } catch(err) {
   status.textContent = 'Error: ' + err.message;
-  console.error('Enclosure viewer error:', err);
+  console.error('Product viewer error:', err);
 }
 
 // ── Render loop ───────────────────────────────────────────────────────────
