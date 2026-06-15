@@ -83,9 +83,12 @@ class LLMProvider(ABC):
     ) -> dict:
         """Generate PCB pin assignments, design checklist, and KiCad netlist.
 
-        Returns a parsed dict with keys: pin_assignments, power_nets,
-        checklist, passive_components, kicad_netlist, schematic_notes.
+        Two-call strategy: first get structured JSON (fast), then generate
+        the KiCad netlist from the parsed pin data (separate call, shorter).
+        Returns a dict with keys: pin_assignments, power_nets, checklist,
+        passive_components, kicad_netlist, schematic_notes.
         """
+        # Call 1: structured schematic data (JSON only, no netlist)
         raw = self.complete(
             system=prompts.PCB_SYSTEM,
             user=prompts.pcb_user_prompt(
@@ -96,17 +99,26 @@ class LLMProvider(ABC):
                 hw_spec=hw_spec,
                 firmware_pins=firmware_pins,
             ),
-            max_tokens=6000,
+            max_tokens=2500,
         )
         data = _extract_json(raw)
         if not isinstance(data, dict) or "pin_assignments" not in data:
             raise LLMError("PCB provider did not return a valid schematic payload.")
-        # Extract KiCad netlist from fenced KICAD_NETLIST block (kept outside JSON
-        # to avoid newline-escaping issues inside a JSON string value).
-        netlist_match = re.search(
-            r"```KICAD_NETLIST\s*([\s\S]*?)```", raw, re.IGNORECASE
-        )
-        data["kicad_netlist"] = netlist_match.group(1).strip() if netlist_match else ""
+
+        # Call 2: KiCad netlist from the parsed pin assignments
+        try:
+            netlist_raw = self.complete(
+                system=prompts.KICAD_SYSTEM,
+                user=prompts.kicad_user_prompt(
+                    mcu_name=mcu_name,
+                    pin_assignments=data.get("pin_assignments", []),
+                    passive_components=data.get("passive_components", []),
+                ),
+                max_tokens=2500,
+            )
+            data["kicad_netlist"] = netlist_raw.strip()
+        except Exception:
+            data["kicad_netlist"] = ""
         return data
 
     def generate_firmware(

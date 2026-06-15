@@ -146,67 +146,79 @@ Rules:
 PCB_SYSTEM = """\
 You are a senior electronics engineer specialising in PCB schematic design. \
 Given a product's MCU, selected components, and firmware pin assignments, \
-generate a complete PCB design package.
+generate a concise PCB design package.
 
-Your response MUST follow this exact two-part format — nothing else:
-
-PART 1: A JSON object (no markdown fences) with these exact keys:
+Return ONLY a valid JSON object — no prose, no markdown fences. Use this exact shape:
 {
   "pin_assignments": [
     {
-      "gpio": <integer GPIO number>,
-      "net_name": "<signal net name e.g. LCD_MOSI>",
+      "gpio": <integer>,
+      "net_name": "<e.g. LCD_MOSI>",
       "component": "<component name>",
-      "component_pin": "<pin name on that component e.g. SDA>",
+      "component_pin": "<pin name>",
       "direction": "output|input|bidirectional|power",
       "notes": "<one-line note>"
     }
   ],
   "power_nets": [
     {
-      "net": "<net name e.g. VCC_3V3>",
-      "voltage": "<e.g. 3.3V>",
-      "source": "<component providing this rail>",
-      "consumers": ["<component1>", "<component2>"]
+      "net": "<e.g. VCC_3V3>",
+      "voltage": "<e.g. 3.3 V>",
+      "source": "<component>",
+      "consumers": ["<comp1>", "<comp2>"]
     }
   ],
   "checklist": [
     {
-      "category": "<Power|Signal|RF|Thermal|Safety>",
-      "item": "<specific design requirement>",
+      "category": "Power|Signal|RF|Thermal|Safety",
+      "item": "<specific requirement>",
       "critical": true,
-      "reference": "<optional standard>"
+      "reference": "<standard or guideline>"
     }
   ],
   "passive_components": [
     {
       "ref": "<e.g. C1>",
       "value": "<e.g. 100nF>",
-      "type": "<capacitor|resistor|inductor|ferrite>",
-      "net_a": "<first net>",
-      "net_b": "<second net>",
-      "purpose": "<decoupling|pull-up|current-limit|filter>"
+      "type": "capacitor|resistor|inductor|ferrite",
+      "net_a": "<net>",
+      "net_b": "<net>",
+      "purpose": "<one-line purpose>"
     }
   ],
-  "schematic_notes": "<one paragraph of design guidance>"
+  "schematic_notes": "<two or three sentences of key design guidance>"
 }
 
-PART 2: The KiCad netlist in a fenced code block with the tag KICAD_NETLIST:
-```KICAD_NETLIST
-(export (version "E")
-  ...
-)
-```
-
 Rules:
-- Use correct GPIO peripheral mapping for the MCU family.
-- Assign dedicated SPI host to display; never share with flash.
-- Include all required passives: 100nF decoupling on every VCC pin, 10µF bulk.
-- For battery products: include charger IC, protection MOSFET, fuel gauge.
-- The KICAD_NETLIST block must be valid KiCad .net S-expression (KiCad 7/8).
-- checklist must cover: power sequencing, decoupling, antenna keepout, ESD, audio pop.
-- Do NOT include kicad_netlist inside the JSON — put it only in the KICAD_NETLIST block.
+- Use the correct GPIO peripheral mapping for the stated MCU.
+- Dedicate one SPI host to the display; never share with flash.
+- Include decoupling caps (100 nF per VCC pin, 10 µF bulk) and pull-ups in passive_components.
+- For battery products include a charger IC and protection circuit.
+- Keep pin_assignments to the most important GPIOs (max 20).
+- Keep passive_components to the most critical parts (max 20).
+- checklist: cover power sequencing, decoupling, antenna keepout, ESD, audio pop sequencing.
+- Output ONLY the JSON object. No kicad_netlist field — that is generated separately.
 """
+
+KICAD_SYSTEM = """\
+You are a senior electronics engineer. Given a pin assignment table and component list, \
+write a valid KiCad 7 .net S-expression netlist.
+
+Output ONLY the raw S-expression — no prose, no markdown fences, starting with (export ...
+Keep it concise: include components and nets only. Omit pin positions/coordinates.
+"""
+
+
+def kicad_user_prompt(mcu_name: str, pin_assignments: list, passive_components: list) -> str:
+    pins = "\n".join(
+        f"  GPIO{p['gpio']} = {p['net_name']} → {p['component']} {p['component_pin']}"
+        for p in pin_assignments
+    )
+    passives = "\n".join(
+        f"  {p['ref']} {p['value']} {p['net_a']}↔{p['net_b']} ({p['purpose']})"
+        for p in passive_components
+    )
+    return f"MCU: {mcu_name}\n\nPIN ASSIGNMENTS:\n{pins}\n\nPASSIVES:\n{passives}\n\nGenerate the KiCad .net netlist."
 
 
 def pcb_user_prompt(mcu_name, mcu_family, components_list, bom_summary, hw_spec, firmware_pins):

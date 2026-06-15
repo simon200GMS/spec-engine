@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ project.title|default:project }} · PCB Schematic{% endblock %}
 
+{% block extra_head %}
+{% if generating %}
+<meta http-equiv="refresh" content="5">
+{% endif %}
+{% endblock %}
+
 {% block content %}
 {% include "engineering/_project_nav.html" %}
 
@@ -15,6 +21,14 @@
           Go to <a href="{% url 'engineering:hardware' project.pk %}">Hardware</a>
           and select an MCU — then come back here to generate the schematic.
         </p>
+      </div>
+
+    {% elif generating %}
+      <div class="card" style="text-align:center;padding:40px 20px;">
+        <p style="font-size:28px;margin:0 0 12px;">⚙️</p>
+        <p><strong>Generating PCB schematic…</strong></p>
+        <p class="help">The AI is building your pin table, checklist, and KiCad netlist.<br>
+        This page will refresh automatically every 5 seconds.</p>
       </div>
 
     {% elif schematic %}

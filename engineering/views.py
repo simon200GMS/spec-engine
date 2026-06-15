@@ -436,15 +436,22 @@ def firmware(request, pk):
 @require_POST
 @role_required("can_engineer", "is_admin")
 def generate_firmware(request, pk):
+    import logging
+    import threading
+    logger = logging.getLogger(__name__)
     project = services.get_project_or_404(request.user, pk)
     if not services.can_edit(request.user, project):
         raise PermissionDenied
     from . import firmware as fw_service
-    try:
-        pf, mcu_name = fw_service.generate(project, request.user)
-        messages.success(request, f"Firmware generated for {mcu_name}. Review and adapt before flashing.")
-    except RuntimeError as exc:
-        messages.error(request, str(exc))
+
+    def _run():
+        try:
+            fw_service.generate(project, request.user)
+        except Exception:
+            logger.exception("Firmware generation failed for project %s", pk)
+
+    threading.Thread(target=_run, daemon=True).start()
+    messages.info(request, "Firmware is generating — this takes 20–30 seconds. Refresh the page in a moment.")
     return redirect("engineering:firmware", pk=pk)
 
 
@@ -459,11 +466,14 @@ def pcb(request, pk):
     pf, data = pcb_service.get_latest(project)
     mcu = project.components.filter(category=ComponentCategory.MCU).first()
     mcu_family = fw_service.detect_mcu_family(mcu.display_name) if mcu else None
+    # Show a spinner/auto-refresh if generation was just kicked off but not saved yet
+    generating = (not pf) and request.session.pop("pcb_generating", False)
     ctx.update({
         "schematic_file": pf,
         "schematic": data,
         "mcu": mcu,
         "mcu_family": mcu_family,
+        "generating": generating,
     })
     return render(request, "engineering/pcb.html", ctx)
 
@@ -472,18 +482,22 @@ def pcb(request, pk):
 @role_required("can_engineer", "is_admin")
 def generate_pcb(request, pk):
     import logging
+    import threading
     logger = logging.getLogger(__name__)
     project = services.get_project_or_404(request.user, pk)
     if not services.can_edit(request.user, project):
         raise PermissionDenied
     from . import pcb as pcb_service
-    try:
-        pf, data = pcb_service.generate(project, request.user)
-        pin_count = len(data.get("pin_assignments", []))
-        messages.success(request, f"PCB schematic generated: {pin_count} pin assignments + KiCad netlist.")
-    except Exception as exc:
-        logger.exception("PCB generation failed for project %s", pk)
-        messages.error(request, f"PCB generation failed: {exc}")
+
+    def _run():
+        try:
+            pcb_service.generate(project, request.user)
+        except Exception:
+            logger.exception("PCB generation failed for project %s", pk)
+
+    threading.Thread(target=_run, daemon=True).start()
+    request.session["pcb_generating"] = True
+    messages.info(request, "Generating PCB schematic — please wait, this takes 20–30 seconds.")
     return redirect("engineering:pcb", pk=pk)
 
 
