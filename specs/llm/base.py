@@ -99,7 +99,7 @@ class LLMProvider(ABC):
                 hw_spec=hw_spec,
                 firmware_pins=firmware_pins,
             ),
-            max_tokens=2500,
+            max_tokens=4096,
         )
         data = _extract_json(raw)
         if not isinstance(data, dict) or "pin_assignments" not in data:
@@ -151,8 +151,8 @@ class LLMProvider(ABC):
 def _extract_json(text: str) -> dict:
     """Best-effort parse of a JSON object from a model response.
 
-    Handles fenced ```json blocks and leading/trailing prose by locating the
-    outermost balanced braces.
+    Handles fenced ```json blocks, leading/trailing prose, and truncated
+    responses by attempting to repair unclosed braces/brackets.
     """
     if not text:
         raise LLMError("Empty response from LLM provider.")
@@ -165,11 +165,54 @@ def _extract_json(text: str) -> dict:
         end = text.rfind("}")
         if start != -1 and end != -1 and end > start:
             candidate = text[start : end + 1]
+        elif start != -1:
+            # Truncated response — take from opening brace to end of text
+            candidate = text[start:]
 
     if candidate is None:
         raise LLMError("No JSON object found in LLM response.")
 
     try:
         return json.loads(candidate)
-    except json.JSONDecodeError as exc:
-        raise LLMError(f"Could not parse JSON from LLM response: {exc}") from exc
+    except json.JSONDecodeError:
+        # Try to repair truncated JSON by closing open structures
+        repaired = _repair_json(candidate)
+        try:
+            return json.loads(repaired)
+        except json.JSONDecodeError as exc:
+            raise LLMError(f"Could not parse JSON from LLM response: {exc}") from exc
+
+
+def _repair_json(text: str) -> str:
+    """Close any unclosed brackets/braces in a truncated JSON string."""
+    # Strip trailing incomplete tokens (partial string, partial number)
+    text = text.rstrip()
+    # Remove trailing comma before we close
+    text = re.sub(r",\s*$", "", text)
+    # Count unclosed structures
+    stack = []
+    in_string = False
+    escape_next = False
+    for ch in text:
+        if escape_next:
+            escape_next = False
+            continue
+        if ch == "\\" and in_string:
+            escape_next = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if stack and stack[-1] == ch:
+                stack.pop()
+    # If we're inside an unclosed string, close it
+    if in_string:
+        text += '"'
+    # Close all open structures in reverse
+    text += "".join(reversed(stack))
+    return text
