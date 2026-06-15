@@ -1,0 +1,373 @@
+{% extends "engineering/base.html" %}
+{% block title %}Design Concepts — {{ project.title }}{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" with active="design" %}
+
+<style>
+.dc-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
+.dc-header h2 { margin:0; font-size:1.3rem; }
+.dc-header p { margin:4px 0 0; color:var(--text-muted,#888); font-size:.9rem; }
+.dc-actions { display:flex; gap:10px; flex-shrink:0; }
+
+.concept-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:20px; margin-bottom:32px; }
+
+.concept-card {
+  border:2px solid var(--border,#333);
+  border-radius:10px;
+  padding:20px;
+  background:var(--card-bg,#1e1e2e);
+  position:relative;
+  transition:border-color .15s;
+}
+.concept-card.selected {
+  border-color:#22c55e;
+  background:var(--card-bg,#1e1e2e);
+}
+.concept-card.stale { border-color:#f59e0b; }
+
+.concept-badge {
+  position:absolute; top:14px; right:14px;
+  font-size:.75rem; padding:3px 8px; border-radius:20px; font-weight:600;
+}
+.badge-selected { background:#166534; color:#86efac; }
+.badge-stale    { background:#78350f; color:#fcd34d; }
+
+.concept-name { font-size:1.1rem; font-weight:700; margin:0 0 4px; padding-right:80px; }
+.concept-style { font-size:.85rem; color:var(--text-muted,#888); margin:0 0 12px; }
+.concept-dims { font-size:.95rem; font-weight:600; color:#60a5fa; margin-bottom:10px; }
+
+.concept-rationale {
+  font-size:.85rem; line-height:1.5;
+  color:var(--text-secondary,#aaa);
+  margin-bottom:14px;
+  border-left:3px solid var(--border,#333);
+  padding-left:10px;
+}
+
+.concept-section-label { font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted,#888); margin:10px 0 4px; }
+.concept-section-body  { font-size:.85rem; line-height:1.5; margin:0 0 8px; }
+
+.placement-table { width:100%; border-collapse:collapse; font-size:.8rem; margin-bottom:12px; }
+.placement-table th { text-align:left; color:var(--text-muted,#888); padding:3px 6px; border-bottom:1px solid var(--border,#333); }
+.placement-table td { padding:3px 6px; border-bottom:1px solid rgba(255,255,255,.04); vertical-align:top; }
+.placement-table tr:last-child td { border-bottom:none; }
+
+.face-chip {
+  display:inline-block; padding:1px 6px; border-radius:4px; font-size:.75rem; font-weight:600;
+  background:rgba(99,102,241,.2); color:#a5b4fc;
+}
+.face-chip.front  { background:rgba(34,197,94,.15);  color:#86efac; }
+.face-chip.back   { background:rgba(239,68,68,.15);  color:#fca5a5; }
+.face-chip.top    { background:rgba(234,179,8,.15);  color:#fde047; }
+.face-chip.bottom { background:rgba(168,85,247,.15); color:#d8b4fe; }
+.face-chip.left   { background:rgba(14,165,233,.15); color:#7dd3fc; }
+.face-chip.right  { background:rgba(249,115,22,.15); color:#fdba74; }
+
+.concept-footer { display:flex; gap:10px; margin-top:16px; align-items:center; }
+
+.stale-banner {
+  background:#78350f; color:#fcd34d; border-radius:6px;
+  padding:10px 14px; font-size:.85rem; margin-bottom:20px;
+}
+
+.empty-state {
+  text-align:center; padding:60px 20px;
+  border:2px dashed var(--border,#333); border-radius:10px;
+}
+.empty-state h3 { margin:0 0 10px; font-size:1.1rem; }
+.empty-state p  { color:var(--text-muted,#888); font-size:.9rem; margin:0 0 20px; }
+
+.selected-detail {
+  border:2px solid #22c55e; border-radius:10px; padding:24px;
+  background:var(--card-bg,#1e1e2e); margin-bottom:32px;
+}
+.selected-detail h3 { margin:0 0 4px; color:#22c55e; }
+.selected-detail .sub { color:var(--text-muted,#888); font-size:.88rem; margin:0 0 20px; }
+
+.layout-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; margin-bottom:20px; }
+.layout-panel { background:rgba(255,255,255,.03); border-radius:6px; padding:12px; }
+.layout-panel h4 { margin:0 0 8px; font-size:.8rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted,#888); }
+.layout-panel p  { margin:0; font-size:.83rem; line-height:1.55; }
+
+.detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+
+.detail-section h4 { margin:0 0 10px; font-size:.85rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted,#888); }
+
+.mfg-block { background:rgba(255,255,255,.03); border-radius:6px; padding:14px; margin-top:12px; font-size:.85rem; line-height:1.55; }
+
+.btn        { padding:8px 16px; border-radius:6px; font-size:.88rem; font-weight:600; cursor:pointer; border:none; }
+.btn-primary{ background:#3b82f6; color:#fff; }
+.btn-primary:hover { background:#2563eb; }
+.btn-success{ background:#16a34a; color:#fff; }
+.btn-success:hover { background:#15803d; }
+.btn-outline{ background:transparent; color:var(--text,#eee); border:1px solid var(--border,#444); }
+.btn-outline:hover { background:rgba(255,255,255,.06); }
+.btn-sm     { padding:5px 12px; font-size:.82rem; }
+</style>
+
+<div class="dc-header">
+  <div>
+    <h2>🎨 Product Design Concepts</h2>
+    <p>AI-generated from your selected hardware components and spec. Select one to drive enclosure generation.</p>
+  </div>
+  <div class="dc-actions">
+    <form method="post" action="{% url 'engineering:generate_design_concepts' project.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-primary">
+        {% if has_concepts %}↻ Regenerate concepts{% else %}Generate concepts{% endif %}
+      </button>
+    </form>
+    {% if selected %}
+      <a href="{% url 'engineering:enclosure' project.pk %}" class="btn btn-outline">→ Go to Enclosure</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if messages %}
+  {% for m in messages %}
+    <div class="stale-banner" style="background:{% if 'failed' in m.message %}#7f1d1d{% elif 'generated' in m.message %}#14532d{% else %}#1e3a5f{% endif %};color:#fff;margin-bottom:16px;">
+      {{ m.message }}
+    </div>
+  {% endfor %}
+{% endif %}
+
+{% if not has_concepts %}
+<div class="empty-state">
+  <h3>No design concepts yet</h3>
+  <p>
+    First select your hardware components on the <a href="{% url 'engineering:hardware' project.pk %}">Hardware tab</a>.<br>
+    Then click Generate — the AI will read component sizes and produce 2–3 physically realistic concepts.
+  </p>
+  <form method="post" action="{% url 'engineering:generate_design_concepts' project.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary">Generate design concepts from hardware</button>
+  </form>
+</div>
+
+{% else %}
+
+{% if selected and selected.is_stale %}
+<div class="stale-banner">
+  ⚠ Selected concept "{{ selected.name }}" is stale — a component changed after it was generated
+  ({{ selected.stale_reason }}). Regenerate concepts or select a different one before generating the enclosure.
+</div>
+{% endif %}
+
+<!-- Selected concept detail -->
+{% if selected %}
+<div class="selected-detail">
+  <h3>✓ Selected: {{ selected.name }}</h3>
+  <p class="sub">{{ selected.style }} · {{ selected.dimensions_str }} · Generated {{ selected.created_at|date:"M j, Y" }}</p>
+
+  <div class="layout-grid">
+    <div class="layout-panel">
+      <h4>Front face</h4>
+      <p>{{ selected.front_layout }}</p>
+    </div>
+    <div class="layout-panel">
+      <h4>Back face</h4>
+      <p>{{ selected.back_layout }}</p>
+    </div>
+    <div class="layout-panel">
+      <h4>Sides / edges</h4>
+      <p>{{ selected.side_layout }}</p>
+    </div>
+  </div>
+
+  <div class="detail-grid">
+    <div class="detail-section">
+      <h4>Button placement</h4>
+      {% if selected.button_placement %}
+      <table class="placement-table">
+        <thead><tr><th>Name</th><th>Face</th><th>X%</th><th>Y%</th><th>Ø mm</th></tr></thead>
+        <tbody>
+          {% for btn in selected.button_placement %}
+          <tr>
+            <td>{{ btn.name }}</td>
+            <td><span class="face-chip {{ btn.face }}">{{ btn.face }}</span></td>
+            <td>{{ btn.x_pct|floatformat:2 }}</td>
+            <td>{{ btn.y_pct|floatformat:2 }}</td>
+            <td>{{ btn.diameter_mm }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p style="color:#888;font-size:.85rem">No buttons defined.</p>{% endif %}
+
+      <h4 style="margin-top:16px">Port placement</h4>
+      {% if selected.port_placement %}
+      <table class="placement-table">
+        <thead><tr><th>Name</th><th>Face</th><th>X%</th><th>Y%</th><th>W×H mm</th></tr></thead>
+        <tbody>
+          {% for port in selected.port_placement %}
+          <tr>
+            <td>{{ port.name }}</td>
+            <td><span class="face-chip {{ port.face }}">{{ port.face }}</span></td>
+            <td>{{ port.x_pct|floatformat:2 }}</td>
+            <td>{{ port.y_pct|floatformat:2 }}</td>
+            <td>{{ port.width_mm }}×{{ port.height_mm }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p style="color:#888;font-size:.85rem">No ports defined.</p>{% endif %}
+
+      {% if selected.speaker_placement %}
+      <h4 style="margin-top:16px">Speaker grille</h4>
+      <table class="placement-table">
+        <tbody>
+          <tr><td>Face</td><td><span class="face-chip {{ selected.speaker_placement.face }}">{{ selected.speaker_placement.face }}</span></td></tr>
+          <tr><td>Position</td><td>{{ selected.speaker_placement.x_pct|floatformat:2 }} × {{ selected.speaker_placement.y_pct|floatformat:2 }}</td></tr>
+          <tr><td>Size</td><td>{{ selected.speaker_placement.width_mm }} × {{ selected.speaker_placement.height_mm }} mm</td></tr>
+          <tr><td>Type</td><td>{{ selected.speaker_placement.type }}</td></tr>
+        </tbody>
+      </table>
+      {% endif %}
+    </div>
+
+    <div class="detail-section">
+      <h4>PCB mounting bosses</h4>
+      {% if selected.pcb_mounting %}
+      <table class="placement-table">
+        <thead><tr><th>X mm</th><th>Y mm</th><th>Boss Ø</th><th>Screw</th></tr></thead>
+        <tbody>
+          {% for m in selected.pcb_mounting %}
+          <tr>
+            <td>{{ m.x_mm }}</td><td>{{ m.y_mm }}</td>
+            <td>{{ m.boss_diameter_mm }} mm</td><td>{{ m.screw_size }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p style="color:#888;font-size:.85rem">No mounting defined.</p>{% endif %}
+
+      <h4 style="margin-top:16px">Assembly screws</h4>
+      {% if selected.screw_bosses %}
+      <table class="placement-table">
+        <thead><tr><th>Face</th><th>X%</th><th>Y%</th></tr></thead>
+        <tbody>
+          {% for s in selected.screw_bosses %}
+          <tr>
+            <td><span class="face-chip {{ s.face }}">{{ s.face }}</span></td>
+            <td>{{ s.x_pct|floatformat:2 }}</td>
+            <td>{{ s.y_pct|floatformat:2 }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p style="color:#888;font-size:.85rem">No screw bosses defined.</p>{% endif %}
+
+      <h4 style="margin-top:16px">Component placement (internal)</h4>
+      {% if selected.component_placement %}
+      <table class="placement-table">
+        <thead><tr><th>Component</th><th>X mm</th><th>Y mm</th><th>Notes</th></tr></thead>
+        <tbody>
+          {% for name, p in selected.component_placement.items %}
+          <tr>
+            <td>{{ name }}</td>
+            <td>{{ p.x_mm }}</td>
+            <td>{{ p.y_mm }}</td>
+            <td style="color:#aaa">{{ p.notes }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="mfg-block">
+    <strong>Material:</strong> {{ selected.material_suggestion }}<br><br>
+    <strong>Manufacturing notes:</strong> {{ selected.manufacturing_notes }}
+  </div>
+
+  <div style="margin-top:16px;display:flex;gap:10px;">
+    <a href="{% url 'engineering:enclosure' project.pk %}" class="btn btn-success">
+      Generate enclosure from this concept →
+    </a>
+  </div>
+</div>
+{% endif %}
+
+<!-- All concept cards -->
+<h3 style="margin:0 0 14px;font-size:1rem;color:var(--text-muted,#888);text-transform:uppercase;letter-spacing:.05em;">
+  All concepts ({{ concepts|length }})
+</h3>
+<div class="concept-grid">
+  {% for c in concepts %}
+  <div class="concept-card {% if c.is_selected %}selected{% elif c.is_stale %}stale{% endif %}">
+    {% if c.is_selected %}
+      <span class="concept-badge badge-selected">✓ Selected</span>
+    {% elif c.is_stale %}
+      <span class="concept-badge badge-stale">⚠ Stale</span>
+    {% endif %}
+
+    <p class="concept-name">{{ c.name }}</p>
+    <p class="concept-style">{{ c.style }}</p>
+    <p class="concept-dims">{{ c.dimensions_str }}</p>
+
+    <p class="concept-rationale">{{ c.rationale }}</p>
+
+    <p class="concept-section-label">Front</p>
+    <p class="concept-section-body">{{ c.front_layout }}</p>
+
+    <p class="concept-section-label">Back</p>
+    <p class="concept-section-body">{{ c.back_layout }}</p>
+
+    <p class="concept-section-label">Edges</p>
+    <p class="concept-section-body">{{ c.side_layout }}</p>
+
+    {% if c.button_placement %}
+    <p class="concept-section-label">Buttons ({{ c.button_placement|length }})</p>
+    <table class="placement-table">
+      <thead><tr><th>Name</th><th>Face</th><th>Ø</th></tr></thead>
+      <tbody>
+        {% for btn in c.button_placement %}
+        <tr>
+          <td>{{ btn.name }}</td>
+          <td><span class="face-chip {{ btn.face }}">{{ btn.face }}</span></td>
+          <td>{{ btn.diameter_mm }} mm</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if c.speaker_placement %}
+    <p class="concept-section-label">Speaker</p>
+    <p class="concept-section-body">
+      <span class="face-chip {{ c.speaker_placement.face }}">{{ c.speaker_placement.face }}</span>
+      {{ c.speaker_placement.width_mm }}×{{ c.speaker_placement.height_mm }} mm · {{ c.speaker_placement.type }}
+    </p>
+    {% endif %}
+
+    {% if c.port_placement %}
+    <p class="concept-section-label">Ports</p>
+    {% for port in c.port_placement %}
+    <p class="concept-section-body" style="margin-bottom:2px;">
+      <span class="face-chip {{ port.face }}">{{ port.face }}</span> {{ port.name }} — {{ port.width_mm }}×{{ port.height_mm }} mm
+    </p>
+    {% endfor %}
+    {% endif %}
+
+    <p class="concept-section-label">Material</p>
+    <p class="concept-section-body">{{ c.material_suggestion }}</p>
+
+    <div class="concept-footer">
+      {% if not c.is_selected %}
+      <form method="post" action="{% url 'engineering:select_design_concept' project.pk c.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-success btn-sm">Select this concept</button>
+      </form>
+      {% else %}
+      <span style="color:#22c55e;font-size:.88rem;font-weight:600;">✓ Currently selected</span>
+      {% endif %}
+      <span style="color:#666;font-size:.78rem;">{{ c.created_at|date:"M j H:i" }}</span>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% endif %}
+{% endblock %}

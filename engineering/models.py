@@ -503,6 +503,81 @@ class ProjectFile(models.Model):
 
 
 # ---------------------------------------------------------------------------
+# Product Design Concept
+# ---------------------------------------------------------------------------
+class ProductDesignConcept(models.Model):
+    """A physically-grounded product design concept generated from real component data.
+
+    Each concept stores the full spatial layout — button/speaker/port placement,
+    PCB mounting points, screw bosses, and outer dimensions derived from real
+    component sizes.  One concept per project can be marked as selected; the
+    enclosure generator uses the selected concept instead of calling the LLM again.
+    When hardware components change, is_stale is set to True so engineers know
+    to regenerate or re-select.
+    """
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="design_concepts"
+    )
+    name = models.CharField(max_length=200)
+    style = models.CharField(max_length=300, blank=True)
+    rationale = models.TextField(blank=True)
+
+    # Face layout descriptions (human-readable text from AI)
+    front_layout = models.TextField(blank=True)
+    back_layout = models.TextField(blank=True)
+    side_layout = models.TextField(blank=True)
+
+    # Spatial placement (JSON) — all positions use x_pct/y_pct on face or mm from corner
+    component_placement = models.JSONField(default=dict, blank=True)
+    button_placement = models.JSONField(default=list, blank=True)
+    speaker_placement = models.JSONField(default=dict, blank=True)
+    screen_placement = models.JSONField(default=dict, blank=True)
+    port_placement = models.JSONField(default=list, blank=True)
+    battery_door = models.JSONField(default=dict, blank=True)
+    pcb_mounting = models.JSONField(default=list, blank=True)
+    screw_bosses = models.JSONField(default=list, blank=True)
+
+    # Outer envelope
+    outer_width_mm = models.FloatField()
+    outer_depth_mm = models.FloatField()
+    outer_height_mm = models.FloatField()
+    wall_mm = models.FloatField(default=2.5)
+
+    # Manufacturing
+    material_suggestion = models.CharField(max_length=300, blank=True)
+    manufacturing_notes = models.TextField(blank=True)
+
+    # Status
+    is_selected = models.BooleanField(default=False)
+    is_stale = models.BooleanField(default=False)
+    stale_reason = models.TextField(blank=True)
+    component_hash = models.CharField(
+        max_length=64, blank=True,
+        help_text="Hash of selected components at generation time — used to detect staleness.",
+    )
+
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        tag = " ✓" if self.is_selected else ""
+        return f"{self.name}{tag} — {self.project}"
+
+    @property
+    def dimensions_str(self):
+        return f"{self.outer_width_mm:.0f}×{self.outer_depth_mm:.0f}×{self.outer_height_mm:.0f} mm"
+
+
+# ---------------------------------------------------------------------------
 # AI Engineering Assistant
 # ---------------------------------------------------------------------------
 class AssistantThread(models.Model):

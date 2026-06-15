@@ -564,6 +564,56 @@ def generate_pcb(request, pk):
 
 
 # ---------------------------------------------------------------------------
+# Product Design Concepts
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def design_concepts(request, pk):
+    project, ctx = _project_ctx(request, pk, "design")
+    from . import design as design_service
+    concepts = list(project.design_concepts.order_by("-created_at"))
+    selected = next((c for c in concepts if c.is_selected), None)
+    ctx.update({
+        "concepts": concepts,
+        "selected": selected,
+        "has_concepts": bool(concepts),
+    })
+    return render(request, "engineering/design_concepts.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def generate_design_concepts(request, pk):
+    import logging
+    from . import design as design_service
+    logger = logging.getLogger(__name__)
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        saved = design_service.generate(project, request.user)
+        messages.success(request, f"{len(saved)} design concept(s) generated from your hardware selections.")
+    except Exception as exc:
+        logger.exception("Design concept generation failed for project %s", pk)
+        messages.error(request, f"Design concept generation failed: {exc}")
+    return redirect("engineering:design_concepts", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def select_design_concept(request, pk, concept_id):
+    from . import design as design_service
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        concept = design_service.select_concept(project, concept_id)
+        messages.success(request, f"Selected "{concept.name}" — enclosure generator will use this concept.")
+    except Exception as exc:
+        messages.error(request, f"Could not select concept: {exc}")
+    return redirect("engineering:design_concepts", pk=pk)
+
+
+# ---------------------------------------------------------------------------
 # Enclosure (3D printable OpenSCAD)
 # ---------------------------------------------------------------------------
 @role_required(*WORKSPACE)

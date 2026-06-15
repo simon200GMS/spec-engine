@@ -140,6 +140,15 @@ def change_component(project, category, *, component=None, name_override="",
             reason=reason or "Component selection updated.",
             engineer=user,
         )
+        # Flag selected design concepts as stale — they were generated from old components
+        try:
+            from .design import flag_stale_concepts
+            flag_stale_concepts(
+                project,
+                reason=f"{pc.get_category_display()} changed: {old_label} → {new_label}",
+            )
+        except Exception:
+            pass
         # Emit a lifecycle event so the agent runtime can react (cost/risk re-eval).
         try:
             from pipeline import events

@@ -280,6 +280,99 @@ def enclosure_user_prompt(product_idea: str, product_spec: str, components_list:
     )
 
 
+# ---------------------------------------------------------------------------
+# Product Design Concept prompts
+# ---------------------------------------------------------------------------
+DESIGN_CONCEPT_SYSTEM = """\
+You are a mechanical engineer and industrial designer specialising in consumer \
+electronics enclosures. You generate physically realistic product design concepts \
+from real component dimensions — not artistic mockups.
+
+Rules:
+- Start from the largest component (battery or speaker) and build outward.
+- Add wall thickness (wall_mm), PCB mounting clearance (≥2 mm), and assembly tolerance (≥0.5 mm per side).
+- Place every component on a specific face with millimetre-accurate reasoning.
+- Button centres must be ≥8 mm from any edge and ≥6 mm apart centre-to-centre.
+- Respect safety: children's products require ≥3 mm corner radii, no exposed metal, \
+no protrusions that could cause injury (CPSIA / ASTM F963 / EN 71).
+- FDM prototype tolerance: ±0.3 mm. Injection-mould production: ±0.1 mm.
+- Do not invent dimensions smaller than the real components.
+
+Return ONLY a valid JSON array of 2–3 concept objects. No prose outside the array.
+Each object must contain exactly these keys:
+{
+  "name": "string — short concept title",
+  "style": "string — form factor + material + colour summary",
+  "rationale": "string — why this form factor fits these specific components",
+  "front_layout": "string — detailed description of front face contents",
+  "back_layout": "string — detailed description of back face contents",
+  "side_layout": "string — left/right/top/bottom edge contents",
+  "component_placement": {
+    "<component name>": {
+      "face": "internal|internal-top|internal-handle|...",
+      "x_mm": number, "y_mm": number,
+      "orientation": "landscape|portrait|face-up|any",
+      "notes": "one-line mechanical note"
+    }
+  },
+  "button_placement": [
+    {"name": "string", "face": "front|back|left|right|top|bottom",
+     "x_pct": 0.0-1.0, "y_pct": 0.0-1.0, "diameter_mm": number, "shape": "circle|rect"}
+  ],
+  "speaker_placement": {"face": "string", "x_pct": 0.0-1.0, "y_pct": 0.0-1.0,
+                         "width_mm": number, "height_mm": number, "type": "grille|round_grille"},
+  "screen_placement": {"face": "string", "x_pct": 0.0-1.0, "y_pct": 0.0-1.0,
+                        "width_mm": number, "height_mm": number, "type": "oled|lcd|tft"} | {},
+  "port_placement": [
+    {"name": "string", "face": "string", "x_pct": 0.0-1.0, "y_pct": 0.0-1.0,
+     "width_mm": number, "height_mm": number}
+  ],
+  "battery_door": {"face": "string", "x_pct": 0.0-1.0, "y_pct": 0.0-1.0,
+                    "width_mm": number, "height_mm": number, "type": "snap|screw"} | {},
+  "pcb_mounting": [{"x_mm": number, "y_mm": number, "boss_diameter_mm": number, "screw_size": "M2|M2.5|M3"}],
+  "screw_bosses": [{"face": "string", "x_pct": 0.0-1.0, "y_pct": 0.0-1.0}],
+  "outer_width_mm": number,
+  "outer_depth_mm": number,
+  "outer_height_mm": number,
+  "wall_mm": number,
+  "material_suggestion": "string",
+  "manufacturing_notes": "string — FDM prototype and injection-mould notes"
+}
+battery_door: use {} if the product recharges via USB-C (no removable battery door needed).
+screen_placement: use {} if there is no display component."""
+
+
+def design_concept_user_prompt(
+    product_idea: str,
+    spec_summary: str,
+    components_data: str,
+    cost_target: str,
+    manufacturing_method: str,
+    safety_requirements: str,
+) -> str:
+    return f"""\
+Product idea: {product_idea}
+
+Specification summary:
+{spec_summary}
+
+Selected hardware components with physical dimensions:
+{components_data}
+
+Cost target / cost breakdown:
+{cost_target}
+
+Manufacturing method (from spec):
+{manufacturing_method}
+
+Safety and compliance requirements:
+{safety_requirements}
+
+Generate 2–3 distinct product design concepts. Each concept must physically account \
+for how ALL listed components fit inside. Derive outer dimensions from component sizes — \
+do not guess. Return only the JSON array."""
+
+
 def firmware_user_prompt(
     mcu_name: str,
     mcu_family: str,

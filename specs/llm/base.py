@@ -121,6 +121,34 @@ class LLMProvider(ABC):
             data["kicad_netlist"] = ""
         return data
 
+    def generate_design_concepts(
+        self,
+        product_idea: str,
+        spec_summary: str,
+        components_data: str,
+        cost_target: str,
+        manufacturing_method: str,
+        safety_requirements: str,
+    ) -> list[dict]:
+        """Generate 2–3 product design concepts grounded in real component data.
+
+        Returns a list of concept dicts matching the DESIGN_CONCEPT_SYSTEM schema.
+        """
+        from .. import prompts as p
+        user = p.design_concept_user_prompt(
+            product_idea=product_idea,
+            spec_summary=spec_summary,
+            components_data=components_data,
+            cost_target=cost_target,
+            manufacturing_method=manufacturing_method,
+            safety_requirements=safety_requirements,
+        )
+        raw = self.complete(system=p.DESIGN_CONCEPT_SYSTEM, user=user, max_tokens=6000)
+        result = _extract_json_array(raw)
+        if not isinstance(result, list) or not result:
+            raise LLMError("Design concept provider did not return a valid concept array.")
+        return result
+
     def generate_enclosure(self, product_idea: str, product_spec: str, components_list: str) -> dict:
         from specs.prompts import ENCLOSURE_SYSTEM, enclosure_user_prompt
         user = enclosure_user_prompt(product_idea, product_spec, components_list)
@@ -152,6 +180,36 @@ class LLMProvider(ABC):
             bom_summary=bom_summary,
         )
         return self.complete(system=system, user=user, max_tokens=6000)
+
+
+def _extract_json_array(text: str) -> list:
+    """Best-effort parse of a JSON array from a model response."""
+    if not text:
+        raise LLMError("Empty response from LLM provider.")
+
+    # Try fenced ```json [...] ``` first
+    fenced = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", text, re.DOTALL)
+    candidate = fenced.group(1) if fenced else None
+
+    if candidate is None:
+        start = text.find("[")
+        end = text.rfind("]")
+        if start != -1 and end != -1 and end > start:
+            candidate = text[start: end + 1]
+        elif start != -1:
+            candidate = text[start:]
+
+    if candidate is None:
+        raise LLMError("No JSON array found in LLM response.")
+
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        repaired = _repair_json(candidate)
+        try:
+            return json.loads(repaired)
+        except json.JSONDecodeError as exc:
+            raise LLMError(f"Could not parse JSON array from LLM response: {exc}") from exc
 
 
 def _extract_json(text: str) -> dict:

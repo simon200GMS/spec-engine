@@ -405,20 +405,26 @@ def build_enclosure_stl(specs: dict) -> bytes:
 # ---------------------------------------------------------------------------
 
 def generate(project, user) -> tuple[ProjectFile, dict]:
-    """Generate enclosure specs using the LLM provider.
+    """Generate enclosure specs — from selected design concept if one exists, else LLM.
 
     Returns (ProjectFile, specs_dict).
     """
-    product_idea = str(project.idea or "")
-    product_spec = _spec_section(project, "overview") or product_idea
-    components_list = _components_list(project)
+    from .design import get_selected_concept, concept_to_enclosure_specs
 
-    provider = get_provider()
-    specs = provider.generate_enclosure(
-        product_idea=product_idea,
-        product_spec=product_spec,
-        components_list=components_list,
-    )
+    # Prefer the selected product design concept — it's grounded in real component data
+    selected = get_selected_concept(project)
+    if selected and not selected.is_stale:
+        specs = concept_to_enclosure_specs(selected)
+    else:
+        product_idea = str(project.idea or "")
+        product_spec = _spec_section(project, "overview") or product_idea
+        components_list = _components_list(project)
+        provider = get_provider()
+        specs = provider.generate_enclosure(
+            product_idea=product_idea,
+            product_spec=product_spec,
+            components_list=components_list,
+        )
 
     content_json = json.dumps(specs)
     filename = f"enclosure_{project.pk}.json"
