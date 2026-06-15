@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Enclosure{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div class="split">
+  <div>
+    <h2>3D Printable Enclosure</h2>
+
+    {% if not has_pcb %}
+      <div class="card">
+        <p class="empty">
+          No PCB schematic found yet.<br>
+          Go to the <a href="{% url 'engineering:pcb' project.pk %}">PCB</a> tab and
+          generate a schematic first — then come back here to download your enclosure.
+        </p>
+      </div>
+
+    {% else %}
+      <div class="card" style="margin-bottom:16px;">
+        <p>
+          <strong>Enclosure ready for {{ project.title }}</strong><br>
+          <span class="meta">OpenSCAD · 92&times;72&times;28 mm · Two-part snap-fit · PLA / PETG</span>
+        </p>
+        <div class="toolbar" style="margin-top:10px;">
+          <a class="btn" href="{% url 'engineering:download_enclosure' project.pk %}">Download .scad file</a>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <h3>Enclosure Specifications</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">
+          <tbody>
+            <tr><td style="padding:5px 8px;font-weight:600;width:42%;">External dimensions</td><td style="padding:5px 8px;">92 &times; 72 &times; 28 mm</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Wall thickness</td><td style="padding:5px 8px;">2.5 mm</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;">PCB clearance</td><td style="padding:5px 8px;">80 &times; 60 mm internal cavity, 3 mm mounting posts</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Corner radius</td><td style="padding:5px 8px;">4 mm (all external edges)</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;">OLED window</td><td style="padding:5px 8px;">32 &times; 24 mm, centred top-third</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Button holes</td><td style="padding:5px 8px;">12 &times; 8 mm dia. (3-col &times; 4-row grid)</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;">LED holes</td><td style="padding:5px 8px;">4 &times; 5 mm dia., row above buttons</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Speaker grille</td><td style="padding:5px 8px;">4 &times; 3 array of 1.5 mm holes, top-right</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;">USB-C slot</td><td style="padding:5px 8px;">12 &times; 4 mm, bottom edge centre</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Mounting posts</td><td style="padding:5px 8px;">4 &times; M2.5, 3 mm tall, at PCB corners (4 mm inset)</td></tr>
+            <tr><td style="padding:5px 8px;font-weight:600;">Screw holes</td><td style="padding:5px 8px;">4 &times; M3, 3 mm from each corner</td></tr>
+            <tr style="background:var(--row-alt,rgba(0,0,0,.03));"><td style="padding:5px 8px;font-weight:600;">Snap-fit tabs</td><td style="padding:5px 8px;">3 per long side (top + bottom shells mate)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      {% if scad_preview %}
+        <div class="card" style="padding:0;">
+          <div style="padding:12px 16px 8px;border-bottom:1px solid var(--border,#e5e7eb);">
+            <strong style="font-size:13px;">OpenSCAD preview</strong>
+            <span class="meta" style="margin-left:8px;">(first 50 lines)</span>
+          </div>
+          <pre style="margin:0;padding:16px 20px;overflow-x:auto;font-size:12px;line-height:1.55;max-height:480px;overflow-y:auto;"><code>{{ scad_preview }}</code></pre>
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="card">
+      <h3>How to print</h3>
+      <ol style="padding-left:18px;line-height:1.9;">
+        <li>Download the <code>.scad</code> file and open it in <a href="https://openscad.org/" target="_blank" rel="noopener">OpenSCAD</a> (free).</li>
+        <li>In the OpenSCAD console, render <code>top_shell()</code> only: comment out the <code>bottom_shell()</code> line, press <strong>F6</strong>, then <strong>Export &rarr; Export as STL</strong>.</li>
+        <li>Repeat for <code>bottom_shell()</code>.</li>
+        <li>Slice both STLs in <a href="https://bambulab.com/en/software" target="_blank" rel="noopener">Bambu Studio</a>, PrusaSlicer, or Cura.</li>
+        <li>Print face-down (display face on the build plate) — no supports needed.</li>
+      </ol>
+
+      <h3 style="margin-top:16px;">Recommended print settings</h3>
+      <ul style="padding-left:18px;line-height:1.9;">
+        <li><strong>Material:</strong> PLA (rigid) or PETG (slightly flexible)</li>
+        <li><strong>Layer height:</strong> 0.2 mm</li>
+        <li><strong>Infill:</strong> 20% gyroid</li>
+        <li><strong>Perimeters / walls:</strong> 3</li>
+        <li><strong>Top / bottom layers:</strong> 5</li>
+        <li><strong>Supports:</strong> none required</li>
+        <li><strong>Bed adhesion:</strong> brim (2–3 lines) recommended for bottom shell</li>
+      </ul>
+
+      <h3 style="margin-top:16px;">Assembly</h3>
+      <ul style="padding-left:18px;line-height:1.9;">
+        <li>Seat the PCB on the four M2.5 mounting posts in the bottom shell.</li>
+        <li>Secure with M2.5 &times; 6 mm screws (self-tapping into posts).</li>
+        <li>Press the top shell down onto the snap-fit tabs until it clicks.</li>
+        <li>Optionally add four M3 &times; 8 mm screws at the corners for a rigid fit.</li>
+      </ul>
+    </div>
+
+    <div class="card" style="margin-top:12px;">
+      <h3>Next steps</h3>
+      <p class="help">
+        Customise the <code>.scad</code> file in OpenSCAD to adjust hole positions,
+        add text labels, change wall thickness, or tweak corner rounding.
+        All dimensions are declared as variables at the top of the file.
+      </p>
+      <a class="btn" href="{% url 'engineering:pcb' project.pk %}">Back to PCB</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

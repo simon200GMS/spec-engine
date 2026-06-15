@@ -562,6 +562,47 @@ def generate_pcb(request, pk):
 
 
 # ---------------------------------------------------------------------------
+# Enclosure (3D printable OpenSCAD)
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def enclosure(request, pk):
+    project, ctx = _project_ctx(request, pk, "enclosure")
+    from . import pcb as pcb_service
+    from . import enclosure as enc_service
+    _pf, data = pcb_service.get_latest(project)
+    has_pcb = data is not None
+    scad_preview = None
+    if has_pcb:
+        try:
+            scad = enc_service.build_enclosure_scad(data, project_title=str(project.title))
+            scad_preview = "\n".join(scad.splitlines()[:50])
+        except Exception:
+            scad_preview = None
+    ctx.update({
+        "has_pcb": has_pcb,
+        "scad_preview": scad_preview,
+    })
+    return render(request, "engineering/enclosure.html", ctx)
+
+
+@role_required(*WORKSPACE)
+def download_enclosure(request, pk):
+    """Serve the OpenSCAD enclosure file for download."""
+    from django.http import HttpResponse, Http404
+    from . import enclosure as enc_service
+    project = services.get_project_or_404(request.user, pk)
+    try:
+        content = enc_service.get_download_content(project)
+    except Exception:
+        raise Http404
+    safe_name = project.title.replace(" ", "_")
+    filename = f"enclosure_{safe_name}_{project.pk}.scad"
+    response = HttpResponse(content, content_type="text/plain; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+# ---------------------------------------------------------------------------
 # Assignment (managers)
 # ---------------------------------------------------------------------------
 @require_POST
