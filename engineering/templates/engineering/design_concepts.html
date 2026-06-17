@@ -7,30 +7,56 @@
 <style>
 /* ── Layout ── */
 .dc-page { max-width:1100px; }
-.dc-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:20px; flex-wrap:wrap; }
-.dc-header h2 { margin:0; font-size:1.25rem; }
-.dc-header p  { margin:4px 0 0; color:var(--text-muted,#888); font-size:.88rem; }
 
 /* ── Workflow bar ── */
-.wf-bar { display:flex; align-items:center; gap:0; margin-bottom:24px; border:1px solid var(--border,#333); border-radius:8px; overflow:hidden; }
-.wf-step { flex:1; padding:10px 14px; font-size:.8rem; display:flex; align-items:center; gap:8px; border-right:1px solid var(--border,#333); }
+.wf-bar { display:flex; align-items:stretch; gap:0; margin-bottom:24px; border:1px solid var(--border,#333); border-radius:8px; overflow:hidden; }
+.wf-step { flex:1; padding:10px 12px; font-size:.78rem; display:flex; align-items:center; gap:8px; border-right:1px solid var(--border,#333); min-width:0; }
 .wf-step:last-child { border-right:none; }
-.wf-step.done  { background:rgba(34,197,94,.08); color:#22c55e; }
-.wf-step.active{ background:rgba(59,130,246,.1); color:#60a5fa; }
-.wf-step.idle  { color:var(--text-muted,#888); }
+.wf-step.done   { background:rgba(34,197,94,.08);  color:#22c55e; }
+.wf-step.active { background:rgba(59,130,246,.1);  color:#60a5fa; }
+.wf-step.idle   { color:var(--text-muted,#666); }
+.wf-step.blocked{ color:#444; }
 .wf-num { width:20px; height:20px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:.7rem; font-weight:700; flex-shrink:0; }
-.wf-step.done  .wf-num { background:#22c55e; color:#000; }
+.wf-step.done   .wf-num { background:#22c55e; color:#000; }
 .wf-step.active .wf-num { background:#3b82f6; color:#fff; }
-.wf-step.idle  .wf-num { background:rgba(255,255,255,.1); color:#666; }
-
-/* ── Impact banner ── */
-.impact-banner { background:#78350f; color:#fcd34d; border-radius:8px; padding:12px 16px; margin-bottom:20px; font-size:.88rem; }
-.impact-banner strong { display:block; margin-bottom:6px; font-size:.92rem; }
+.wf-step.idle   .wf-num { background:rgba(255,255,255,.1); color:#555; }
+.wf-step.blocked .wf-num { background:#222; color:#444; }
+.wf-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 
 /* ── Section cards ── */
 .section-card { border:1px solid var(--border,#333); border-radius:10px; padding:20px; margin-bottom:24px; background:var(--card-bg,#1e1e2e); }
-.section-card h3 { margin:0 0 4px; font-size:1rem; display:flex; align-items:center; gap:8px; }
+.section-card h3 { margin:0 0 4px; font-size:1rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .section-card .sub { color:var(--text-muted,#888); font-size:.85rem; margin:0 0 16px; }
+
+/* ── Step badges ── */
+.step-badge { font-size:.7rem; padding:2px 8px; border-radius:10px; font-weight:600; }
+.sb-done    { background:#166534; color:#86efac; }
+.sb-stale   { background:#78350f; color:#fcd34d; }
+.sb-pending { background:#1e293b; color:#64748b; }
+
+/* ── Architecture grid ── */
+.arch-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px,1fr)); gap:16px; margin-bottom:16px; }
+.arch-card { border:2px solid var(--border,#333); border-radius:10px; padding:16px; background:rgba(255,255,255,.02); cursor:pointer; transition:border-color .15s, background .15s; position:relative; }
+.arch-card:hover { border-color:#3b82f6; background:rgba(59,130,246,.06); }
+.arch-card.selected { border-color:#22c55e; background:rgba(34,197,94,.06); }
+.arch-card-header { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.arch-name { font-size:.95rem; font-weight:700; }
+.arch-form { font-size:.72rem; padding:2px 8px; border-radius:10px; background:rgba(99,102,241,.15); color:#a5b4fc; }
+.arch-tagline { font-size:.82rem; color:#94a3b8; margin:0 0 10px; line-height:1.4; font-style:italic; }
+.arch-zones { display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:.76rem; margin-bottom:10px; }
+.arch-zone { background:rgba(255,255,255,.04); border-radius:5px; padding:5px 8px; }
+.arch-zone .z-label { color:#64748b; font-size:.68rem; text-transform:uppercase; letter-spacing:.05em; }
+.arch-zone .z-val   { color:#cbd5e1; margin-top:1px; }
+.arch-placement { margin-bottom:10px; }
+.arch-placement .p-title { font-size:.72rem; color:#64748b; text-transform:uppercase; letter-spacing:.04em; margin-bottom:5px; }
+.arch-comp-row { display:flex; gap:6px; align-items:flex-start; font-size:.76rem; margin-bottom:3px; }
+.arch-comp-label { width:70px; flex-shrink:0; color:#7c3aed; font-weight:600; }
+.arch-comp-desc  { color:#94a3b8; flex:1; }
+.arch-ergo { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+.ergo-pill { font-size:.7rem; padding:2px 7px; border-radius:10px; background:rgba(255,255,255,.05); color:#94a3b8; }
+.arch-cues { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+.cue-chip { font-size:.68rem; padding:2px 6px; border-radius:8px; background:rgba(234,179,8,.1); color:#fbbf24; }
+.arch-select-btn { margin-top:12px; width:100%; }
 
 /* ── Layout plan ── */
 .layout-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:16px; }
@@ -39,30 +65,42 @@
 .layout-stat .lbl { font-size:.72rem; color:#888; text-transform:uppercase; letter-spacing:.05em; margin-top:2px; }
 .layout-components { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px,1fr)); gap:8px; margin-bottom:16px; }
 .comp-pos { background:rgba(255,255,255,.03); border-radius:6px; padding:8px 10px; font-size:.8rem; border-left:3px solid #4a4a7a; }
-.comp-pos .name { font-weight:600; color:#a5b4fc; margin-bottom:2px; }
+.comp-pos .name   { font-weight:600; color:#a5b4fc; margin-bottom:2px; }
 .comp-pos .coords { color:#888; font-family:monospace; font-size:.75rem; }
-.comp-pos .note  { color:#666; font-size:.73rem; margin-top:2px; font-style:italic; }
+.comp-pos .note   { color:#666; font-size:.73rem; margin-top:2px; font-style:italic; }
+
+/* ── Packaging analysis ── */
+.packaging-card { border:1px solid var(--border,#333); border-radius:10px; padding:16px 20px; margin-bottom:24px; background:var(--card-bg,#1e1e2e); }
+.pkg-headline { display:flex; gap:20px; flex-wrap:wrap; margin-bottom:14px; }
+.pkg-stat { text-align:center; }
+.pkg-stat .ps-val { font-size:1.25rem; font-weight:700; color:#60a5fa; }
+.pkg-stat .ps-lbl { font-size:.7rem; color:#888; text-transform:uppercase; letter-spacing:.04em; }
+.pkg-bars { display:flex; flex-direction:column; gap:7px; }
+.pkg-row  { display:flex; align-items:center; gap:10px; font-size:.78rem; }
+.pkg-label { width:110px; color:#aaa; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex-shrink:0; }
+.pkg-track { flex:1; height:10px; background:rgba(255,255,255,.07); border-radius:6px; overflow:hidden; }
+.pkg-fill  { height:10px; border-radius:6px; }
+.pkg-vol   { width:52px; text-align:right; color:#666; flex-shrink:0; font-size:.72rem; }
+.pkg-pct   { width:36px; text-align:right; color:#888; flex-shrink:0; }
 
 /* ── Concept grid ── */
 .concept-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px,1fr)); gap:20px; margin-bottom:32px; }
 .concept-card { border:2px solid var(--border,#333); border-radius:10px; background:var(--card-bg,#1e1e2e); overflow:hidden; position:relative; transition:border-color .15s; }
 .concept-card.selected { border-color:#22c55e; }
 .concept-card.stale    { border-color:#f59e0b; }
-
 .concept-badge { position:absolute; top:12px; right:12px; font-size:.72rem; padding:3px 8px; border-radius:20px; font-weight:600; z-index:1; }
 .badge-selected { background:#166534; color:#86efac; }
 .badge-stale    { background:#78350f; color:#fcd34d; }
 
-/* 4-panel render grid: front (large) + 3 thumbs stacked */
+/* 4-panel renders */
 .concept-renders { display:grid; grid-template-columns:2fr 1fr; gap:2px; background:#000; height:200px; }
-.render-main { background:#0a0a12; overflow:hidden; }
+.render-main  { background:#0a0a12; overflow:hidden; }
 .render-main img { width:100%; height:100%; object-fit:contain; display:block; }
 .render-side-stack { display:flex; flex-direction:column; gap:2px; }
 .render-side-stack .rthumb { flex:1; background:#0a0a12; overflow:hidden; min-height:0; }
 .render-side-stack .rthumb img { width:100%; height:100%; object-fit:contain; display:block; }
 
 .no-renders { height:160px; background:linear-gradient(135deg, #0f0f1e 0%, #1a1a2e 100%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; }
-.no-renders .icon { font-size:2rem; opacity:.4; }
 .no-renders p { font-size:.8rem; color:#555; margin:0; text-align:center; padding:0 16px; }
 
 .concept-body { padding:16px; }
@@ -70,18 +108,25 @@
 .concept-style { font-size:.82rem; color:#888; margin:0 0 8px; }
 .concept-dims  { font-size:.9rem; font-weight:600; color:#60a5fa; margin-bottom:10px; }
 .concept-rationale { font-size:.82rem; line-height:1.5; color:#aaa; margin-bottom:12px; border-left:3px solid #333; padding-left:10px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-
-.quick-chips { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:14px; }
+.quick-chips { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px; }
 .qchip { font-size:.72rem; padding:2px 7px; border-radius:12px; background:rgba(255,255,255,.06); color:#aaa; }
-
 .concept-footer { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+
+/* Confidence score */
+.confidence-bar { margin:10px 0 6px; }
+.conf-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; }
+.conf-grade { width:26px; height:26px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:800; flex-shrink:0; }
+.conf-label { font-size:.75rem; color:#888; }
+.conf-dims  { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; margin-top:5px; }
+.conf-dim .d-name { color:#888; font-size:.7rem; }
+.conf-dim .d-bar  { height:3px; border-radius:2px; background:rgba(255,255,255,.08); margin-top:2px; }
+.conf-dim .d-fill { height:3px; border-radius:2px; }
 
 /* ── Selected detail ── */
 .selected-detail { border:2px solid #22c55e; border-radius:10px; background:var(--card-bg,#1e1e2e); margin-bottom:28px; overflow:hidden; }
 .selected-detail .sd-head { padding:16px 20px 0; }
 .selected-detail h3 { margin:0 0 2px; color:#22c55e; font-size:1.1rem; }
 .selected-detail .sub { color:#888; font-size:.85rem; margin:0 0 16px; }
-/* front (2fr) + side + iso + internal stacked on right */
 .sd-renders { display:grid; grid-template-columns:2fr 1fr 1fr; gap:2px; background:#000; height:240px; }
 .sd-render { background:#0a0a12; overflow:hidden; }
 .sd-render img { width:100%; height:100%; object-fit:contain; display:block; }
@@ -102,37 +147,22 @@
 .mfg-block { background:rgba(255,255,255,.03); border-radius:6px; padding:14px; margin-top:14px; font-size:.83rem; line-height:1.55; }
 .sd-actions { padding:0 20px 20px; display:flex; gap:10px; }
 
+/* ── Alerts ── */
+.impact-banner { background:#78350f; color:#fcd34d; border-radius:8px; padding:12px 16px; margin-bottom:20px; font-size:.88rem; }
+.impact-banner strong { display:block; margin-bottom:6px; font-size:.92rem; }
+
 /* ── Buttons ── */
-.btn         { padding:8px 16px; border-radius:6px; font-size:.85rem; font-weight:600; cursor:pointer; border:none; }
+.btn         { padding:8px 16px; border-radius:6px; font-size:.85rem; font-weight:600; cursor:pointer; border:none; text-decoration:none; display:inline-flex; align-items:center; }
 .btn-primary { background:#3b82f6; color:#fff; }
 .btn-primary:hover { background:#2563eb; }
 .btn-success { background:#16a34a; color:#fff; }
 .btn-success:hover { background:#15803d; }
+.btn-violet  { background:#7c3aed; color:#fff; }
+.btn-violet:hover { background:#6d28d9; }
 .btn-outline { background:transparent; color:var(--text,#eee); border:1px solid var(--border,#444); }
 .btn-outline:hover { background:rgba(255,255,255,.06); }
 .btn-sm      { padding:5px 12px; font-size:.8rem; }
 .btn:disabled { opacity:.4; cursor:not-allowed; }
-
-/* ── Confidence score ── */
-.confidence-bar { margin:10px 0 6px; }
-.conf-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:5px; }
-.conf-grade { width:26px; height:26px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:800; flex-shrink:0; }
-.conf-label { font-size:.75rem; color:#888; }
-.conf-dims { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; margin-top:6px; }
-.conf-dim { font-size:.72rem; }
-.conf-dim .d-name { color:#888; }
-.conf-dim .d-bar { height:3px; border-radius:2px; margin-top:2px; background:rgba(255,255,255,.08); }
-.conf-dim .d-fill { height:3px; border-radius:2px; }
-
-/* ── Packaging analysis ── */
-.packaging-card { border:1px solid var(--border,#333); border-radius:10px; padding:16px 20px; margin-bottom:24px; background:var(--card-bg,#1e1e2e); }
-.packaging-card h3 { margin:0 0 12px; font-size:.9rem; color:#888; text-transform:uppercase; letter-spacing:.05em; }
-.pkg-bars { display:flex; flex-direction:column; gap:7px; }
-.pkg-row { display:flex; align-items:center; gap:10px; font-size:.78rem; }
-.pkg-label { width:110px; color:#aaa; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex-shrink:0; }
-.pkg-track { flex:1; height:10px; background:rgba(255,255,255,.07); border-radius:6px; overflow:hidden; }
-.pkg-fill  { height:10px; border-radius:6px; }
-.pkg-pct   { width:38px; text-align:right; color:#888; flex-shrink:0; }
 
 /* ── Empty state ── */
 .empty-state { text-align:center; padding:56px 20px; border:2px dashed var(--border,#333); border-radius:10px; }
@@ -144,25 +174,29 @@
 
 <!-- Workflow progress bar -->
 <div class="wf-bar">
-  <div class="wf-step {% if layout %}done{% else %}active{% endif %}">
-    <span class="wf-num">{% if layout %}✓{% else %}1{% endif %}</span>
-    <span>Internal Layout</span>
+  <div class="wf-step {% if arch and arch.has_selection %}done{% elif arch %}active{% else %}active{% endif %}">
+    <span class="wf-num">{% if arch and arch.has_selection %}✓{% else %}1{% endif %}</span>
+    <span class="wf-label">Architecture</span>
+  </div>
+  <div class="wf-step {% if layout %}done{% elif arch and arch.has_selection %}active{% else %}idle{% endif %}">
+    <span class="wf-num">{% if layout %}✓{% else %}2{% endif %}</span>
+    <span class="wf-label">Component Layout</span>
   </div>
   <div class="wf-step {% if has_concepts %}done{% elif layout %}active{% else %}idle{% endif %}">
-    <span class="wf-num">{% if has_concepts %}✓{% else %}2{% endif %}</span>
-    <span>Design Concepts</span>
+    <span class="wf-num">{% if has_concepts %}✓{% else %}3{% endif %}</span>
+    <span class="wf-label">Concepts</span>
   </div>
   <div class="wf-step {% if selected and selected.has_renders %}done{% elif has_concepts %}active{% else %}idle{% endif %}">
-    <span class="wf-num">3</span>
-    <span>Renders</span>
+    <span class="wf-num">4</span>
+    <span class="wf-label">Renders</span>
   </div>
   <div class="wf-step {% if selected %}done{% elif has_concepts %}active{% else %}idle{% endif %}">
-    <span class="wf-num">{% if selected %}✓{% else %}4{% endif %}</span>
-    <span>Select Concept</span>
+    <span class="wf-num">{% if selected %}✓{% else %}5{% endif %}</span>
+    <span class="wf-label">Select</span>
   </div>
   <div class="wf-step {% if selected %}active{% else %}idle{% endif %}">
-    <span class="wf-num">5</span>
-    <span>Enclosure</span>
+    <span class="wf-num">6</span>
+    <span class="wf-label">Enclosure</span>
   </div>
 </div>
 
@@ -170,28 +204,142 @@
 {% if impact_events %}
 <div class="impact-banner">
   <strong>⚠ Component changes require design regeneration</strong>
-  {% for e in impact_events %}
-  <div>• {{ e.change_description }}</div>
-  {% endfor %}
-  <div style="margin-top:8px;font-size:.8rem;opacity:.8">Regenerate the layout and concepts to reflect updated hardware.</div>
+  {% for e in impact_events %}<div>• {{ e.change_description }}</div>{% endfor %}
+  <div style="margin-top:8px;font-size:.8rem;opacity:.8">Regenerate the architecture and concepts to reflect updated hardware.</div>
 </div>
 {% endif %}
 
 <!-- Django messages -->
 {% if messages %}
   {% for m in messages %}
-  <div style="background:{% if 'failed' in m.message %}#7f1d1d{% elif 'generated' in m.message or 'Selected' in m.message %}#14532d{% else %}#1e3a5f{% endif %};color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:16px;font-size:.88rem;">{{ m.message }}</div>
+  <div style="background:{% if 'failed' in m.message or 'Failed' in m.message %}#7f1d1d{% elif 'generated' in m.message or 'Selected' in m.message or 'Detected' in m.message %}#14532d{% else %}#1e3a5f{% endif %};color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:16px;font-size:.88rem;">{{ m.message }}</div>
   {% endfor %}
 {% endif %}
 
-<!-- ── STEP 1: Internal Layout ── -->
+<!-- ══════════════════════════════════════════════════════════════════════
+     STEP 1 — Product Architecture
+     ══════════════════════════════════════════════════════════════════════ -->
 <div class="section-card">
   <h3>
-    <span style="font-size:1.2rem">📐</span>
-    Step 1 — Internal Component Layout
-    {% if layout and not layout_stale %}<span style="font-size:.72rem;background:#166534;color:#86efac;padding:2px 8px;border-radius:10px;margin-left:8px;">Current</span>{% endif %}
-    {% if layout_stale %}<span style="font-size:.72rem;background:#78350f;color:#fcd34d;padding:2px 8px;border-radius:10px;margin-left:8px;">Stale — components changed</span>{% endif %}
+    Step 1 — Product Architecture
+    {% if arch and arch.has_selection %}
+      <span class="step-badge sb-done">✓ {{ arch.selected_option.name }}</span>
+    {% elif arch %}
+      <span class="step-badge sb-stale">Choose an architecture below</span>
+    {% endif %}
+    {% if arch_stale and arch %}<span class="step-badge sb-stale">Stale — components changed</span>{% endif %}
   </h3>
+
+  {% if arch %}
+    <p class="sub">
+      Category: <strong>{{ arch.category_display }}</strong> ·
+      {{ arch.architecture_options|length }} architectures ·
+      generated {{ arch.created_at|date:"M j, Y H:i" }}
+    </p>
+
+    {% if arch.architecture_options %}
+    <div class="arch-grid">
+      {% for opt in arch.architecture_options %}
+      <div class="arch-card {% if arch.selected_option_index == forloop.counter0 %}selected{% endif %}">
+        {% if arch.selected_option_index == forloop.counter0 %}
+        <div style="position:absolute;top:10px;right:10px;font-size:.68rem;background:#166534;color:#86efac;padding:2px 7px;border-radius:8px;font-weight:700;">✓ Selected</div>
+        {% endif %}
+        <div class="arch-card-header">
+          <span class="arch-name">{{ opt.name }}</span>
+          <span class="arch-form">{{ opt.form_factor }}</span>
+        </div>
+        <p class="arch-tagline">"{{ opt.tagline }}"</p>
+
+        <!-- Interaction zones -->
+        <div class="arch-zones">
+          {% if opt.interaction_zones.primary %}
+          <div class="arch-zone">
+            <div class="z-label">Primary</div>
+            <div class="z-val">{{ opt.interaction_zones.primary }}</div>
+          </div>
+          {% endif %}
+          {% if opt.interaction_zones.secondary %}
+          <div class="arch-zone">
+            <div class="z-label">Secondary</div>
+            <div class="z-val">{{ opt.interaction_zones.secondary }}</div>
+          </div>
+          {% endif %}
+        </div>
+
+        <!-- Component placement -->
+        <div class="arch-placement">
+          <div class="p-title">Component placement</div>
+          {% if opt.component_placement_strategy.speaker %}
+          <div class="arch-comp-row">
+            <span class="arch-comp-label">Speaker</span>
+            <span class="arch-comp-desc">{{ opt.component_placement_strategy.speaker }}</span>
+          </div>
+          {% endif %}
+          {% if opt.component_placement_strategy.microphone %}
+          <div class="arch-comp-row">
+            <span class="arch-comp-label">Mic</span>
+            <span class="arch-comp-desc">{{ opt.component_placement_strategy.microphone }}</span>
+          </div>
+          {% endif %}
+          {% if opt.component_placement_strategy.battery %}
+          <div class="arch-comp-row">
+            <span class="arch-comp-label">Battery</span>
+            <span class="arch-comp-desc">{{ opt.component_placement_strategy.battery }}</span>
+          </div>
+          {% endif %}
+        </div>
+
+        <!-- Ergonomic targets -->
+        {% if opt.ergonomics %}
+        <div class="arch-ergo">
+          {% if opt.ergonomics.target_height_mm %}<span class="ergo-pill">H {{ opt.ergonomics.target_height_mm }}mm</span>{% endif %}
+          {% if opt.ergonomics.target_width_mm %}<span class="ergo-pill">W {{ opt.ergonomics.target_width_mm }}mm</span>{% endif %}
+          {% if opt.ergonomics.target_depth_mm %}<span class="ergo-pill">D {{ opt.ergonomics.target_depth_mm }}mm</span>{% endif %}
+          {% if opt.ergonomics.target_weight_g %}<span class="ergo-pill">~{{ opt.ergonomics.target_weight_g }}g</span>{% endif %}
+          {% if opt.ergonomics.grip_diameter_mm %}<span class="ergo-pill">Grip ⌀{{ opt.ergonomics.grip_diameter_mm }}mm</span>{% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Category cues -->
+        {% if opt.category_cues %}
+        <div class="arch-cues">
+          {% for cue in opt.category_cues %}<span class="cue-chip">{{ cue }}</span>{% endfor %}
+        </div>
+        {% endif %}
+
+        <form method="post" action="{% url 'engineering:select_product_architecture' project.pk forloop.counter0 %}" class="arch-select-btn">
+          {% csrf_token %}
+          <button type="submit" class="btn {% if arch.selected_option_index == forloop.counter0 %}btn-success{% else %}btn-outline{% endif %} btn-sm" style="width:100%">
+            {% if arch.selected_option_index == forloop.counter0 %}✓ Selected{% else %}Select this architecture{% endif %}
+          </button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+  {% else %}
+    <p class="sub">No architecture generated yet. The AI will detect your product category and generate usage-first architecture options — how the product is held, operated, and structured — before calculating any dimensions.</p>
+  {% endif %}
+
+  <form method="post" action="{% url 'engineering:generate_product_architectures' project.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-violet btn-sm">
+      {% if arch %}↻ Re-detect Architecture{% else %}Detect Architecture (Step 1){% endif %}
+    </button>
+  </form>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════
+     STEP 2 — Internal Component Layout
+     ══════════════════════════════════════════════════════════════════════ -->
+<div class="section-card">
+  <h3>
+    Step 2 — Internal Component Layout
+    {% if layout and not layout_stale %}<span class="step-badge sb-done">Current</span>{% endif %}
+    {% if layout_stale and layout %}<span class="step-badge sb-stale">Stale</span>{% endif %}
+  </h3>
+
   {% if layout %}
   <p class="sub">{{ layout.dimensions_str }} envelope · generated {{ layout.created_at|date:"M j, Y H:i" }}</p>
   <div class="layout-grid">
@@ -212,33 +360,50 @@
   {% endif %}
   {% if layout.layout_notes %}<p style="font-size:.83rem;color:#888;margin:0 0 14px;line-height:1.5;">{{ layout.layout_notes }}</p>{% endif %}
   {% else %}
-  <p class="sub">No layout generated yet. The AI will analyse your components and calculate the minimum enclosure envelope before generating concepts.</p>
+  <p class="sub">
+    {% if arch and arch.has_selection %}
+      Select an architecture above, then generate the layout — component positions will be derived from the architecture's placement strategy.
+    {% else %}
+      Select an architecture in Step 1 first, then generate the component layout.
+    {% endif %}
+  </p>
   {% endif %}
-  <div style="display:flex;gap:10px;flex-wrap:wrap;">
+
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
     <form method="post" action="{% url 'engineering:generate_internal_layout' project.pk %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-outline btn-sm">
-        {% if layout %}↻ Regenerate Layout{% else %}Generate Internal Layout{% endif %}
+      <button type="submit" class="btn btn-outline btn-sm" {% if not arch or not arch.has_selection %}disabled{% endif %}>
+        {% if layout %}↻ Regenerate Layout{% else %}Generate Component Layout (Step 2){% endif %}
       </button>
     </form>
     <form method="post" action="{% url 'engineering:generate_design_concepts' project.pk %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-primary btn-sm">
-        {% if has_concepts %}↻ Regenerate Concepts{% else %}Generate Concepts (Layout + Concepts){% endif %}
+      <button type="submit" class="btn btn-primary btn-sm" {% if not arch or not arch.has_selection %}disabled{% endif %}>
+        {% if has_concepts %}↻ Regenerate Concepts{% else %}Generate Concepts (Steps 2+3){% endif %}
       </button>
     </form>
   </div>
 </div>
 
-<!-- ── Packaging analysis ── -->
+<!-- Packaging analysis -->
 {% if packaging %}
 <div class="packaging-card">
-  <h3>📦 Packaging Analysis — {{ packaging.total_vol_cm3 }} cm³ internal cavity · {{ packaging.utilized_pct }}% utilized</h3>
+  <h3 style="margin:0 0 12px;font-size:.88rem;color:#888;text-transform:uppercase;letter-spacing:.06em;">Packaging Analysis</h3>
+  <div class="pkg-headline">
+    <div class="pkg-stat"><div class="ps-val">{{ packaging.cavity_vol_cm3 }} cm³</div><div class="ps-lbl">Cavity Volume</div></div>
+    <div class="pkg-stat"><div class="ps-val" style="color:#22c55e;">{{ packaging.used_vol_cm3 }} cm³</div><div class="ps-lbl">Component Volume</div></div>
+    <div class="pkg-stat"><div class="ps-val" style="color:#f59e0b;">{{ packaging.free_vol_cm3 }} cm³</div><div class="ps-lbl">Free Space</div></div>
+    <div class="pkg-stat"><div class="ps-val" style="color:{% if packaging.utilized_pct >= 60 and packaging.utilized_pct <= 80 %}#22c55e{% elif packaging.utilized_pct > 85 %}#ef4444{% else %}#f59e0b{% endif %};">{{ packaging.utilized_pct }}%</div><div class="ps-lbl">Utilized</div></div>
+  </div>
+  {% if not packaging.has_real_data %}
+  <p style="font-size:.8rem;color:#666;margin:0 0 12px;">Components lack dimension data — add width/height/depth to component catalog for accurate volumes.</p>
+  {% endif %}
   <div class="pkg-bars">
     {% for item in packaging.items %}
     <div class="pkg-row">
       <span class="pkg-label">{{ item.cat }}</span>
       <div class="pkg-track"><div class="pkg-fill" style="width:{{ item.pct }}%;background:{{ item.color }};"></div></div>
+      <span class="pkg-vol">{{ item.vol_cm3 }} cm³</span>
       <span class="pkg-pct">{{ item.pct }}%</span>
     </div>
     {% endfor %}
@@ -246,19 +411,21 @@
 </div>
 {% endif %}
 
+<!-- ══════════════════════════════════════════════════════════════════════
+     STEPS 3–6 — Concepts, Renders, Select, Enclosure
+     ══════════════════════════════════════════════════════════════════════ -->
 {% if not has_concepts %}
-<!-- ── Empty concepts state ── -->
 <div class="empty-state">
   <h3>No design concepts yet</h3>
   <p>
-    Add hardware on the <a href="{% url 'engineering:hardware' project.pk %}">Hardware tab</a> first, then generate concepts.<br>
-    The AI will create 3–5 realistic product form factors grounded in your actual component sizes.
+    Complete Steps 1 and 2 above (select an architecture, then generate the layout).<br>
+    The AI will create 3–5 realistic product form factors grounded in your architecture choice and actual component sizes.
   </p>
 </div>
 
 {% else %}
 
-<!-- ── Selected concept detail ── -->
+<!-- Selected concept detail -->
 {% if selected %}
 <div class="selected-detail">
   <div class="sd-head">
@@ -269,22 +436,14 @@
   {% if renders %}
   <div class="sd-renders">
     <div class="sd-render">
-      {% for r in renders %}{% if r.view_type == "front" %}
-      <img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Front render">
-      {% endif %}{% endfor %}
+      {% for r in renders %}{% if r.view_type == "front" %}<img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Front render">{% endif %}{% endfor %}
     </div>
     <div class="sd-render-stack">
-      {% for r in renders %}{% if r.view_type == "side" %}
-      <div class="sd-render"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Side render"></div>
-      {% endif %}{% endfor %}
-      {% for r in renders %}{% if r.view_type == "isometric" %}
-      <div class="sd-render"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Isometric render"></div>
-      {% endif %}{% endfor %}
+      {% for r in renders %}{% if r.view_type == "side" %}<div class="sd-render"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Side"></div>{% endif %}{% endfor %}
+      {% for r in renders %}{% if r.view_type == "isometric" %}<div class="sd-render"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Isometric"></div>{% endif %}{% endfor %}
     </div>
     <div class="sd-render-stack">
-      {% for r in renders %}{% if r.view_type == "internal" %}
-      <div class="sd-render"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Internal layout"></div>
-      {% endif %}{% endfor %}
+      {% for r in renders %}{% if r.view_type == "internal" %}<div class="sd-render"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Internal layout"></div>{% endif %}{% endfor %}
     </div>
   </div>
   {% endif %}
@@ -364,7 +523,7 @@
 </div>
 {% endif %}
 
-<!-- ── All concept cards ── -->
+<!-- All concept cards -->
 <h3 style="margin:0 0 14px;font-size:.9rem;color:#666;text-transform:uppercase;letter-spacing:.06em;">All concepts ({{ concepts|length }})</h3>
 <div class="concept-grid">
   {% for c in concepts %}
@@ -372,19 +531,14 @@
     {% if c.is_selected %}<span class="concept-badge badge-selected">✓ Selected</span>
     {% elif c.is_stale %}<span class="concept-badge badge-stale">⚠ Stale</span>{% endif %}
 
-    <!-- Renders or SVG diagram -->
     {% with renders=c.renders.all %}
     {% if renders %}
     <div class="concept-renders">
       <div class="render-main">
-        {% for r in renders %}{% if r.view_type == "front" %}
-        <img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Front render">
-        {% endif %}{% endfor %}
+        {% for r in renders %}{% if r.view_type == "front" %}<img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="Front render">{% endif %}{% endfor %}
       </div>
       <div class="render-side-stack">
-        {% for r in renders %}{% if r.view_type != "front" %}
-        <div class="rthumb"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="{{ r.get_view_type_display }} render"></div>
-        {% endif %}{% endfor %}
+        {% for r in renders %}{% if r.view_type != "front" %}<div class="rthumb"><img src="{% url 'engineering:serve_render' project.pk r.pk %}" alt="{{ r.get_view_type_display }} render"></div>{% endif %}{% endfor %}
       </div>
     </div>
     {% else %}

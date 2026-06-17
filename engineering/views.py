@@ -564,6 +564,49 @@ def generate_pcb(request, pk):
 
 
 # ---------------------------------------------------------------------------
+# Product Architecture (Design V3 Step 0)
+# ---------------------------------------------------------------------------
+@require_POST
+@role_required("can_engineer", "is_admin")
+def generate_product_architectures(request, pk):
+    import logging
+    from . import architecture as arch_service
+    logger = logging.getLogger(__name__)
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        arch = arch_service.generate(project, request.user)
+        n = len(arch.architecture_options)
+        messages.success(
+            request,
+            f"Detected category '{arch.category_display}' — {n} architecture options generated. "
+            "Select one to continue."
+        )
+    except Exception as exc:
+        logger.exception("Architecture generation failed for project %s", pk)
+        messages.error(request, f"Architecture generation failed: {exc}")
+    return redirect("engineering:design_concepts", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def select_product_architecture(request, pk, option_index):
+    from . import architecture as arch_service
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        arch = arch_service.select_option(project, option_index)
+        opt = arch.selected_option
+        name = opt.get("name", f"Option {option_index}") if opt else f"Option {option_index}"
+        messages.success(request, f"Selected '{name}' architecture — now generate your layout and concepts.")
+    except Exception as exc:
+        messages.error(request, f"Could not select architecture: {exc}")
+    return redirect("engineering:design_concepts", pk=pk)
+
+
+# ---------------------------------------------------------------------------
 # Product Design Concepts
 # ---------------------------------------------------------------------------
 @role_required(*WORKSPACE)
@@ -571,11 +614,14 @@ def design_concepts(request, pk):
     import json
     from . import layout as layout_service
     project, ctx = _project_ctx(request, pk, "design")
+    from . import architecture as arch_service
     from . import scoring as scoring_service
     concepts = list(
         project.design_concepts.prefetch_related("renders").order_by("-created_at")
     )
     selected = next((c for c in concepts if c.is_selected), None)
+    arch = arch_service.get_current(project)
+    arch_stale = arch_service.is_stale(project)
     layout = layout_service.get_current(project)
     layout_stale = layout_service.is_stale(project)
     impact_events = list(
@@ -609,6 +655,8 @@ def design_concepts(request, pk):
         "selected": selected,
         "has_concepts": bool(concepts),
         "concepts_json": concepts_json,
+        "arch": arch,
+        "arch_stale": arch_stale,
         "layout": layout,
         "layout_stale": layout_stale,
         "impact_events": impact_events,

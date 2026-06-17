@@ -31,14 +31,17 @@ def is_stale(project) -> bool:
 
 def generate(project, user) -> InternalLayoutPlan:
     """Call LLM to generate an internal component layout plan and persist it."""
+    from . import architecture as arch_service
     from .design import _build_components_context
 
     components_data = _build_components_context(project)
+    architecture_summary = arch_service.get_architecture_summary(project)
     provider = get_provider()
 
     layout_data = provider.generate_internal_layout(
         product_idea=str(project.idea or ""),
         components_data=components_data,
+        architecture_summary=architecture_summary,
     )
 
     comp_hash = _component_hash(project)

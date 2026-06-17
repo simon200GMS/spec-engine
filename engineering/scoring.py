@@ -71,8 +71,51 @@ def compute_confidence_score(concept, layout=None) -> dict:
     return {"total": total, "grade": grade, "color": color, "breakdown": breakdown}
 
 
+def _component_vol_mm3(pc) -> float:
+    """Compute volume in mm³ for a ProjectComponent from its attributes."""
+    comp = pc.component
+    attrs = (comp.attributes or {}) if comp else {}
+
+    def _f(*keys):
+        for k in keys:
+            v = attrs.get(k)
+            if v:
+                try:
+                    return float(v)
+                except (TypeError, ValueError):
+                    pass
+        return 0.0
+
+    w = _f("width_mm", "pcb_width_mm", "size_mm")
+    h = _f("height_mm", "pcb_height_mm", "size_mm")
+    d = _f("depth_mm", "thickness_mm", "height_mm")
+
+    if not w or not h:
+        dia = _f("diameter_mm")
+        if dia:
+            w = w or dia
+            h = h or dia
+
+    if comp and not d:
+        if "speaker" in pc.get_category_display().lower():
+            d = w * 0.25
+        elif "battery" in pc.get_category_display().lower():
+            d = _f("depth_mm", "thickness_mm") or 5.0
+        else:
+            d = min(w, h) * 0.3 if w and h else 0
+
+    if not (w and h and d):
+        return 0.0
+
+    qty = pc.quantity or 1
+    return w * h * d * qty
+
+
 def compute_packaging_analysis(project, layout) -> dict | None:
-    """Return volume breakdown by component category as percentages."""
+    """Compute actual volume utilization from real component dimensions.
+
+    Returns breakdown by component category, plus Used / Unused / Total.
+    """
     if not layout:
         return None
 
@@ -80,46 +123,50 @@ def compute_packaging_analysis(project, layout) -> dict | None:
     iw = max(1.0, layout.estimated_width_mm - wall * 2)
     id_ = max(1.0, layout.estimated_depth_mm - wall * 2)
     ih = max(1.0, layout.estimated_height_mm - wall * 2)
-    total_vol = iw * id_ * ih
-    if total_vol <= 0:
+    cavity_vol = iw * id_ * ih
+    if cavity_vol <= 0:
         return None
+
+    colors = [
+        "#3b82f6", "#22c55e", "#f59e0b", "#a855f7",
+        "#06b6d4", "#ec4899", "#84cc16",
+    ]
 
     cat_vols: dict[str, float] = {}
     for pc in project.components.select_related("component").all():
-        comp = pc.component
-        attrs = (comp.attributes or {}) if comp else {}
-
-        def _f(k):
-            return float(attrs.get(k) or 0)
-
-        w = _f("width_mm") or _f("pcb_width_mm")
-        h = _f("height_mm") or _f("pcb_height_mm")
-        d = _f("depth_mm") or _f("thickness_mm")
-        if not (w and h):
-            dia = _f("diameter_mm")
-            if dia:
-                w = h = dia
-                d = d or dia * 0.3
-        vol = w * d * h * (pc.quantity or 1) if (w and h and d) else 0
+        vol = _component_vol_mm3(pc)
         if vol > 0:
             cat = pc.get_category_display()
             cat_vols[cat] = cat_vols.get(cat, 0) + vol
 
     total_comp = sum(cat_vols.values())
-    free = max(0.0, total_vol - total_comp)
-    pcts = {k: round(v / total_vol * 100, 1) for k, v in cat_vols.items()}
-    pcts["Free space"] = round(free / total_vol * 100, 1)
+    free_vol = max(0.0, cavity_vol - total_comp)
 
-    colors = [
-        "#3b82f6", "#22c55e", "#f59e0b", "#a855f7",
-        "#06b6d4", "#ec4899", "#84cc16", "#6b7280",
-    ]
-    color_map = {k: colors[i % len(colors)] for i, k in enumerate(pcts)}
-    color_map["Free space"] = "#374151"
+    items = []
+    for i, (cat, vol) in enumerate(cat_vols.items()):
+        items.append({
+            "cat": cat,
+            "vol_mm3": round(vol),
+            "vol_cm3": round(vol / 1000, 1),
+            "pct": round(vol / cavity_vol * 100, 1),
+            "color": colors[i % len(colors)],
+        })
 
-    items = [{"cat": k, "pct": pcts[k], "color": color_map[k]} for k in pcts]
+    items.append({
+        "cat": "Free space",
+        "vol_mm3": round(free_vol),
+        "vol_cm3": round(free_vol / 1000, 1),
+        "pct": round(free_vol / cavity_vol * 100, 1),
+        "color": "#374151",
+    })
+
+    utilized_pct = round(total_comp / cavity_vol * 100, 1) if cavity_vol else 0
+
     return {
         "items": items,
-        "total_vol_cm3": round(total_vol / 1000, 1),
-        "utilized_pct": round(total_comp / total_vol * 100, 1) if total_vol else 0,
+        "cavity_vol_cm3": round(cavity_vol / 1000, 1),
+        "used_vol_cm3": round(total_comp / 1000, 1),
+        "free_vol_cm3": round(free_vol / 1000, 1),
+        "utilized_pct": utilized_pct,
+        "has_real_data": total_comp > 0,
     }

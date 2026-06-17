@@ -144,7 +144,16 @@ class MockProvider(LLMProvider):
         """Return a realistic mock PCB design package for an ESP32-S3 product."""
         return _mock_esp32s3_pcb(mcu_name)
 
-    def generate_internal_layout(self, product_idea: str, components_data: str) -> dict:
+    def generate_product_architectures(self, product_idea: str, components_data: str) -> dict:
+        """Return mock architecture options for a voice-changer style product."""
+        idea = product_idea.lower()
+        if any(w in idea for w in ["walkie", "radio", "two-way"]):
+            return _mock_walkie_talkie_architectures()
+        if any(w in idea for w in ["math", "calculator", "learning"]):
+            return _mock_math_game_architectures()
+        return _mock_voice_changer_architectures()
+
+    def generate_internal_layout(self, product_idea: str, components_data: str, architecture_summary: str = "") -> dict:
         """Return a realistic mock internal layout plan."""
         return {
             "component_positions": {
@@ -557,6 +566,241 @@ register("mock")(MockProvider)
 
 # ---------------------------------------------------------------------------
 # Mock firmware templates — realistic structure for each SDK family
+# ---------------------------------------------------------------------------
+# Mock product architecture data
+# ---------------------------------------------------------------------------
+
+def _mock_voice_changer_architectures() -> dict:
+    return {
+        "category": "voice_changer",
+        "category_display": "Voice Changer",
+        "architectures": [
+            {
+                "name": "Megaphone",
+                "tagline": "User holds handle and speaks into tip; voice blasts out the front cone",
+                "description": (
+                    "Classic megaphone form: a flared cone at the front and a pistol-grip handle at the back. "
+                    "The speaker fires forward through the cone for maximum projection. "
+                    "The user grips the handle and aims the cone away from their face."
+                ),
+                "form_factor": "cone_with_pistol_handle",
+                "grip_type": "pistol",
+                "grip_location": "Rear handle, below the cone junction",
+                "operating_posture": "Held up at mouth level, cone pointing forward or up",
+                "interaction_zones": {
+                    "primary": "Trigger button on underside of handle — activate voice effect",
+                    "secondary": "Thumb dial on handle side — volume / pitch",
+                    "visual_feedback": "LED row on cone body — effect level indicator"
+                },
+                "component_placement_strategy": {
+                    "speaker": "Front face of cone — fires through cone opening, 60-80mm diameter",
+                    "microphone": "Handle tip — user speaks directly into the end of the handle",
+                    "display": "None — LED indicators only for child-friendly simplicity",
+                    "battery": "Handle base — adds counterbalance weight below cone",
+                    "pcb": "Cone-handle junction — central mounting, shortest wire runs",
+                    "buttons": "Underside of handle grip — accessible by trigger finger"
+                },
+                "ergonomics": {
+                    "target_height_mm": 220,
+                    "target_width_mm": 90,
+                    "target_depth_mm": 90,
+                    "target_weight_g": 190,
+                    "grip_diameter_mm": 38,
+                    "notes": "Cone angle 40-50 degrees, handle length 120mm fits ages 5+"
+                },
+                "visual_identity": "Iconic megaphone cone silhouette — universally recognised",
+                "category_cues": ["cone shape", "trigger button", "forward-facing grille"]
+            },
+            {
+                "name": "Toy Microphone",
+                "tagline": "User holds the stick and sings into the ball top; voice comes out transformed",
+                "description": (
+                    "Classic pop-star microphone form: round ball head on a cylindrical stick. "
+                    "The mic is at the top of the ball, speaker grille wraps the ball body. "
+                    "The user holds the stick and speaks or sings into the top."
+                ),
+                "form_factor": "cylindrical_stick_with_ball_head",
+                "grip_type": "finger_curl",
+                "grip_location": "Lower two-thirds of cylindrical body",
+                "operating_posture": "Held vertically, ball-head up near mouth",
+                "interaction_zones": {
+                    "primary": "Side button on stick body — activate / cycle effects",
+                    "secondary": "Volume ring below ball — twist to adjust",
+                    "visual_feedback": "Ring LED around ball neck — pulsing with voice"
+                },
+                "component_placement_strategy": {
+                    "speaker": "Ball head — 360 degree grille around equator",
+                    "microphone": "Top of ball head — faces user's mouth",
+                    "display": "None — LED ring effect only",
+                    "battery": "Bottom of stick — weighted base prevents tipping",
+                    "pcb": "Middle of stick — connects mic above to battery below",
+                    "buttons": "Upper stick body — reachable by thumb when gripping"
+                },
+                "ergonomics": {
+                    "target_height_mm": 260,
+                    "target_width_mm": 55,
+                    "target_depth_mm": 55,
+                    "target_weight_g": 160,
+                    "grip_diameter_mm": 32,
+                    "notes": "Stick diameter 32mm — comfortable for children, ball diameter 55mm"
+                },
+                "visual_identity": "Pop-star microphone shape — instantly recognisable to children",
+                "category_cues": ["ball head", "stick grip", "grille around head"]
+            },
+            {
+                "name": "Handheld Communicator",
+                "tagline": "User holds a compact rectangular device and speaks into the front grille",
+                "description": (
+                    "Compact brick-style handheld: microphone and speaker share the front face, "
+                    "buttons arrayed below. Optimised for holding flat in the hand or propped on a desk. "
+                    "Closest to a walkie-talkie but with effect controls on the front face."
+                ),
+                "form_factor": "portrait_slab",
+                "grip_type": "palm_wrap",
+                "grip_location": "Full device — palm wraps around the slab",
+                "operating_posture": "Held flat in palm or gripped in one hand, face towards user",
+                "interaction_zones": {
+                    "primary": "Large effect button on front face — centre",
+                    "secondary": "Side volume rocker — accessible by thumb",
+                    "visual_feedback": "Small OLED or LCD display on front face"
+                },
+                "component_placement_strategy": {
+                    "speaker": "Upper front face — 40x15mm rectangular grille",
+                    "microphone": "Lower front face or bottom edge — picks up speech",
+                    "display": "Middle front face — effect name and level",
+                    "battery": "Full-width behind PCB — fills depth",
+                    "pcb": "Front layer behind display — compact double-side population",
+                    "buttons": "Front face below display — effect selection grid"
+                },
+                "ergonomics": {
+                    "target_height_mm": 130,
+                    "target_width_mm": 65,
+                    "target_depth_mm": 25,
+                    "target_weight_g": 145,
+                    "grip_diameter_mm": None,
+                    "notes": "Slab proportions, rounded corners, 65mm width fits adult and child hand"
+                },
+                "visual_identity": "Compact communicator with visible grille and display",
+                "category_cues": ["front-facing speaker grille", "display", "button grid"]
+            },
+        ]
+    }
+
+
+def _mock_walkie_talkie_architectures() -> dict:
+    return {
+        "category": "walkie_talkie",
+        "category_display": "Walkie Talkie",
+        "architectures": [
+            {
+                "name": "Classic Radio",
+                "tagline": "User holds the radio body, presses PTT button, speaks into the top",
+                "description": "Traditional walkie-talkie proportions with antenna, PTT on the side, and speaker on the front face.",
+                "form_factor": "portrait_slab_with_antenna",
+                "grip_type": "palm_wrap",
+                "grip_location": "Lower body, thumb on PTT button",
+                "operating_posture": "Held vertically, top near mouth, antenna pointing up",
+                "interaction_zones": {
+                    "primary": "PTT (push-to-talk) button on left side — large, thumb-accessible",
+                    "secondary": "Channel selector on top",
+                    "visual_feedback": "Small LED status + optional LCD display"
+                },
+                "component_placement_strategy": {
+                    "speaker": "Upper front face — projects sound toward user's ear",
+                    "microphone": "Top edge or upper front — near mouth when held at ear",
+                    "display": "Middle front face — channel and battery status",
+                    "battery": "Removable pack at rear — slides in from bottom",
+                    "pcb": "Internal mid-section",
+                    "buttons": "Side-mounted PTT, top rotary for channel/volume"
+                },
+                "ergonomics": {
+                    "target_height_mm": 165,
+                    "target_width_mm": 55,
+                    "target_depth_mm": 30,
+                    "target_weight_g": 210,
+                    "grip_diameter_mm": None,
+                    "notes": "Rubber grip texture, robust corners for drops"
+                },
+                "visual_identity": "Antenna stub, PTT button, rugged proportions",
+                "category_cues": ["stubby antenna", "PTT button", "speaker grille top front"]
+            },
+            {
+                "name": "Rugged Communicator",
+                "tagline": "Armoured body, clip mount, designed for outdoor activity",
+                "description": "Military/outdoor inspired form with rubberised side rails, belt clip, and oversized controls for gloved use.",
+                "form_factor": "armoured_slab_with_clip",
+                "grip_type": "palm_wrap",
+                "grip_location": "Side rails with rubber grip",
+                "operating_posture": "Clipped to belt or held in hand",
+                "interaction_zones": {
+                    "primary": "Oversized PTT button — operable with gloves",
+                    "secondary": "Top rotary knob — volume and on/off",
+                    "visual_feedback": "LED status light, no display for ruggedness"
+                },
+                "component_placement_strategy": {
+                    "speaker": "Front face with protective mesh",
+                    "microphone": "Top edge",
+                    "display": "None",
+                    "battery": "Rear removable pack",
+                    "pcb": "Internal",
+                    "buttons": "Side PTT, top rotary"
+                },
+                "ergonomics": {
+                    "target_height_mm": 170,
+                    "target_width_mm": 60,
+                    "target_depth_mm": 35,
+                    "target_weight_g": 280,
+                    "grip_diameter_mm": None,
+                    "notes": "Drop-rated corners, IP54 weather sealing concept"
+                },
+                "visual_identity": "Rugged rubberised rails, oversized controls, belt clip",
+                "category_cues": ["rubber rails", "oversized PTT", "belt clip"]
+            }
+        ]
+    }
+
+
+def _mock_math_game_architectures() -> dict:
+    return {
+        "category": "math_game",
+        "category_display": "Educational Math Game",
+        "architectures": [
+            {
+                "name": "Handheld Learning Device",
+                "tagline": "User holds the device in both hands and presses number buttons to answer questions",
+                "description": "Calculator-style landscape slab with number pad, display at top. Both thumbs operate the keypad.",
+                "form_factor": "landscape_slab_with_keypad",
+                "grip_type": "two_handed",
+                "grip_location": "Side edges, thumbs on keypad",
+                "operating_posture": "Held horizontally, both thumbs on buttons",
+                "interaction_zones": {
+                    "primary": "Number keypad — 12 coloured keys",
+                    "secondary": "Answer/confirm button — large centre button",
+                    "visual_feedback": "Display shows question and score"
+                },
+                "component_placement_strategy": {
+                    "speaker": "Back face — answers read aloud",
+                    "microphone": "None",
+                    "display": "Upper front face — landscape orientation",
+                    "battery": "Back — full width cell",
+                    "pcb": "Behind display",
+                    "buttons": "Lower front face — 12-key grid"
+                },
+                "ergonomics": {
+                    "target_height_mm": 80,
+                    "target_width_mm": 155,
+                    "target_depth_mm": 18,
+                    "target_weight_g": 130,
+                    "grip_diameter_mm": None,
+                    "notes": "Wide landscape for two-thumb use, thin for backpack portability"
+                },
+                "visual_identity": "Bright coloured keypad, landscape screen",
+                "category_cues": ["number keypad", "landscape display", "bright button colours"]
+            }
+        ]
+    }
+
+
 # ---------------------------------------------------------------------------
 
 def _mock_esp32s3_pcb(mcu_name: str) -> dict:

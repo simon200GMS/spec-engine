@@ -592,6 +592,55 @@ class ProductDesignConcept(models.Model):
 
 
 # ---------------------------------------------------------------------------
+# Product Architecture (Design V3 Step 0 — usage-first)
+# ---------------------------------------------------------------------------
+class ProductArchitecture(models.Model):
+    """Step 0: Detect product category and select a usage architecture.
+
+    Generated before layout or concepts. Defines how the product is held,
+    operated, and structured — not its visual style. The selected architecture
+    constrains component placement strategy and drives dimension derivation.
+    One record per project (OneToOne).
+    """
+
+    project = models.OneToOneField(
+        Product, on_delete=models.CASCADE, related_name="product_architecture"
+    )
+    category = models.CharField(max_length=50, blank=True)
+    category_display = models.CharField(max_length=100, blank=True)
+    architecture_options = models.JSONField(default=list, blank=True)
+    selected_option_index = models.IntegerField(null=True, blank=True)
+    component_hash = models.CharField(max_length=64, blank=True)
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Architecture for {self.project} ({self.category_display})"
+
+    @property
+    def selected_option(self) -> dict | None:
+        if self.selected_option_index is None:
+            return None
+        try:
+            return self.architecture_options[self.selected_option_index]
+        except (IndexError, TypeError):
+            return None
+
+    @property
+    def has_selection(self) -> bool:
+        return self.selected_option_index is not None
+
+
+# ---------------------------------------------------------------------------
 # Internal Component Layout Plan (Design V2 Step 1)
 # ---------------------------------------------------------------------------
 class InternalLayoutPlan(models.Model):

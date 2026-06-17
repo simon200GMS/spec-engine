@@ -121,16 +121,35 @@ class LLMProvider(ABC):
             data["kicad_netlist"] = ""
         return data
 
+    def generate_product_architectures(
+        self,
+        product_idea: str,
+        components_data: str,
+    ) -> dict:
+        """Detect product category and generate architecture options (Step 0)."""
+        from .. import prompts as p
+        user = p.product_architecture_user_prompt(
+            product_idea=product_idea,
+            components_data=components_data,
+        )
+        raw = self.complete(system=p.PRODUCT_ARCHITECTURE_SYSTEM, user=user, max_tokens=4000)
+        result = _extract_json(raw)
+        if not isinstance(result, dict) or "architectures" not in result:
+            raise LLMError("Architecture provider did not return a valid payload.")
+        return result
+
     def generate_internal_layout(
         self,
         product_idea: str,
         components_data: str,
+        architecture_summary: str = "",
     ) -> dict:
         """Generate a component-level internal layout plan (Design V2 Step 1)."""
         from .. import prompts as p
         user = p.internal_layout_user_prompt(
             product_idea=product_idea,
             components_data=components_data,
+            architecture_summary=architecture_summary,
         )
         raw = self.complete(system=p.INTERNAL_LAYOUT_SYSTEM, user=user, max_tokens=2000)
         result = _extract_json(raw)
@@ -147,6 +166,7 @@ class LLMProvider(ABC):
         manufacturing_method: str,
         safety_requirements: str,
         layout_summary: str = "",
+        architecture_summary: str = "",
     ) -> list[dict]:
         """Generate 2–3 product design concepts grounded in real component data.
 
@@ -161,6 +181,7 @@ class LLMProvider(ABC):
             manufacturing_method=manufacturing_method,
             safety_requirements=safety_requirements,
             layout_summary=layout_summary,
+            architecture_summary=architecture_summary,
         )
         raw = self.complete(system=p.DESIGN_CONCEPT_SYSTEM, user=user, max_tokens=6000)
         result = _extract_json_array(raw)

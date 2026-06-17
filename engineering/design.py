@@ -126,6 +126,9 @@ def generate(project, user) -> list[ProductDesignConcept]:
     safety_requirements = _spec_section(project, "compliance")[:500] or "Not specified."
     comp_hash = _component_hash(project)
 
+    from . import architecture as arch_service
+    architecture_summary = arch_service.get_architecture_summary(project)
+
     concepts_data = provider.generate_design_concepts(
         product_idea=project.idea,
         spec_summary=spec_summary,
@@ -134,6 +137,7 @@ def generate(project, user) -> list[ProductDesignConcept]:
         manufacturing_method=manufacturing_method,
         safety_requirements=safety_requirements,
         layout_summary=layout_summary,
+        architecture_summary=architecture_summary,
     )
 
     saved = []

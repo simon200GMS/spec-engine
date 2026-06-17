@@ -281,6 +281,90 @@ def enclosure_user_prompt(product_idea: str, product_spec: str, components_list:
 
 
 # ---------------------------------------------------------------------------
+# Product Architecture prompts (Design V3 — Step 0)
+# ---------------------------------------------------------------------------
+PRODUCT_ARCHITECTURE_SYSTEM = """\
+You are a senior industrial designer specialising in consumer electronics ergonomics \
+and product architecture. Given a product idea and hardware components, you:
+
+1. Detect the product category (voice_changer, walkie_talkie, math_game, wearable, \
+handheld_game, handheld, or other).
+2. Generate 3–5 distinct product architectures — each a fundamentally different \
+USAGE PARADIGM, not just a style variation. An architecture defines how the user \
+holds, operates, and interacts with the product, and how that usage drives where \
+every component must live.
+
+Architecture ≠ visual style. "Megaphone" and "Handheld Microphone" are different \
+architectures because the grip location, speaker direction, mic position, and \
+operating posture are all different.
+
+Rules:
+- Each architecture must make the product category IMMEDIATELY recognisable to the \
+target user — without reading any text.
+- Component placement strategy must be physically justified by usage ergonomics, \
+not aesthetic preference.
+- Dimensions come AFTER architecture selection — give ergonomic targets based on \
+the usage paradigm, not arbitrary measurements.
+- For children's products: prioritise chunky grip, bright visual identity cues, \
+and robust form factors (no sharp protrusions).
+
+Return ONLY a valid JSON object with exactly this structure:
+{
+  "category": "voice_changer|walkie_talkie|math_game|wearable|handheld_game|handheld|other",
+  "category_display": "string — human-readable category name",
+  "architectures": [
+    {
+      "name": "string — short architecture name (e.g. Megaphone, Toy Microphone)",
+      "tagline": "string — one sentence: user action + product response",
+      "description": "string — 2-3 sentences on why this architecture fits this product",
+      "form_factor": "string — e.g. cone_with_handle, pistol_grip_slab, cylindrical_stick, wearable_strap",
+      "grip_type": "string — pistol|palm_wrap|finger_curl|two_handed|clip|strap|none",
+      "grip_location": "string — where hands contact the product",
+      "operating_posture": "string — how product is held during use",
+      "interaction_zones": {
+        "primary": "string — main interaction (e.g. trigger button on handle)",
+        "secondary": "string — secondary control (e.g. volume wheel on barrel)",
+        "visual_feedback": "string — where user looks for status"
+      },
+      "component_placement_strategy": {
+        "speaker": "string — where and why (e.g. front face — sound projects forward at user)",
+        "microphone": "string — where and why",
+        "display": "string — where and why, or 'none' if no display",
+        "battery": "string — where and why",
+        "pcb": "string — where and why",
+        "buttons": "string — where and why"
+      },
+      "ergonomics": {
+        "target_height_mm": <number>,
+        "target_width_mm": <number>,
+        "target_depth_mm": <number>,
+        "target_weight_g": <number>,
+        "grip_diameter_mm": <number or null>,
+        "notes": "string — ergonomic rationale"
+      },
+      "visual_identity": "string — what makes this architecture instantly recognisable",
+      "category_cues": ["string", "string", "string"]
+    }
+  ]
+}
+No prose outside the JSON object. Architectures must be meaningfully distinct.\
+"""
+
+
+def product_architecture_user_prompt(product_idea: str, components_data: str) -> str:
+    return f"""\
+Product idea: {product_idea}
+
+Selected hardware components with physical dimensions:
+{components_data}
+
+Detect the product category and generate 3–5 distinct usage architectures. \
+Each architecture must start from HOW THE PRODUCT IS USED, then derive where \
+components must live. Return only the JSON object.\
+"""
+
+
+# ---------------------------------------------------------------------------
 # Internal Layout Plan prompts (Design V2 — Step 1)
 # ---------------------------------------------------------------------------
 INTERNAL_LAYOUT_SYSTEM = """\
@@ -327,15 +411,24 @@ Return ONLY a valid JSON object with exactly this structure:
 No prose outside the JSON object."""
 
 
-def internal_layout_user_prompt(product_idea: str, components_data: str) -> str:
+def internal_layout_user_prompt(
+    product_idea: str,
+    components_data: str,
+    architecture_summary: str = "",
+) -> str:
+    arch_block = (
+        f"\nSelected product architecture — use this to drive component positions:\n{architecture_summary}\n"
+        if architecture_summary else ""
+    )
     return f"""\
 Product: {product_idea}
-
+{arch_block}
 Selected hardware components with physical dimensions:
 {components_data}
 
-Generate an internal component layout plan. Derive ALL dimensions from the \
-real component sizes listed above. Return only the JSON object."""
+Generate an internal component layout plan. Place components according to the \
+architecture's placement strategy. Derive ALL dimensions from the real component \
+sizes above. Return only the JSON object."""
 
 
 # ---------------------------------------------------------------------------
@@ -408,14 +501,19 @@ def design_concept_user_prompt(
     manufacturing_method: str,
     safety_requirements: str,
     layout_summary: str = "",
+    architecture_summary: str = "",
 ) -> str:
+    arch_block = (
+        f"\nSelected product architecture (start here — this drives form factor and placement):\n{architecture_summary}\n"
+        if architecture_summary else ""
+    )
     layout_block = (
-        f"\nInternal layout plan (use these dimensions as your starting point):\n{layout_summary}\n"
+        f"\nInternal layout plan (component positions derived from architecture):\n{layout_summary}\n"
         if layout_summary else ""
     )
     return f"""\
 Product idea: {product_idea}
-
+{arch_block}
 Specification summary:
 {spec_summary}
 
@@ -431,8 +529,9 @@ Manufacturing method (from spec):
 Safety and compliance requirements:
 {safety_requirements}
 
-Generate 3–5 distinct product design concepts with realistic consumer product names \
-(e.g. "Megaphone Style", "Toy Microphone", "Handheld Communicator"). \
+Generate 3–5 distinct product design concepts that implement the selected architecture. \
+Use the architecture's component placement strategy to decide which face each component \
+lives on. Use the architecture name as the concept name (e.g. "Megaphone", "Toy Microphone"). \
 Each concept must physically account for ALL listed components. \
 Derive outer dimensions from component sizes — do not guess. \
 Return only the JSON array."""
