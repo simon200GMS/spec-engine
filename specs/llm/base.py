@@ -121,6 +121,23 @@ class LLMProvider(ABC):
             data["kicad_netlist"] = ""
         return data
 
+    def generate_internal_layout(
+        self,
+        product_idea: str,
+        components_data: str,
+    ) -> dict:
+        """Generate a component-level internal layout plan (Design V2 Step 1)."""
+        from .. import prompts as p
+        user = p.internal_layout_user_prompt(
+            product_idea=product_idea,
+            components_data=components_data,
+        )
+        raw = self.complete(system=p.INTERNAL_LAYOUT_SYSTEM, user=user, max_tokens=2000)
+        result = _extract_json(raw)
+        if not isinstance(result, dict):
+            raise LLMError("Internal layout provider did not return a valid JSON object.")
+        return result
+
     def generate_design_concepts(
         self,
         product_idea: str,
@@ -129,6 +146,7 @@ class LLMProvider(ABC):
         cost_target: str,
         manufacturing_method: str,
         safety_requirements: str,
+        layout_summary: str = "",
     ) -> list[dict]:
         """Generate 2–3 product design concepts grounded in real component data.
 
@@ -142,6 +160,7 @@ class LLMProvider(ABC):
             cost_target=cost_target,
             manufacturing_method=manufacturing_method,
             safety_requirements=safety_requirements,
+            layout_summary=layout_summary,
         )
         raw = self.complete(system=p.DESIGN_CONCEPT_SYSTEM, user=user, max_tokens=6000)
         result = _extract_json_array(raw)

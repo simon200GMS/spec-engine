@@ -572,9 +572,127 @@ class ProductDesignConcept(models.Model):
         tag = " ✓" if self.is_selected else ""
         return f"{self.name}{tag} — {self.project}"
 
+    layout_plan = models.ForeignKey(
+        "InternalLayoutPlan",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="concepts",
+    )
+
     @property
     def dimensions_str(self):
         return f"{self.outer_width_mm:.0f}×{self.outer_depth_mm:.0f}×{self.outer_height_mm:.0f} mm"
+
+    def get_renders(self):
+        return self.renders.all()
+
+    def has_renders(self):
+        return self.renders.exists()
+
+
+# ---------------------------------------------------------------------------
+# Internal Component Layout Plan (Design V2 Step 1)
+# ---------------------------------------------------------------------------
+class InternalLayoutPlan(models.Model):
+    """Step 1 of Design V2: component-level internal layout for a product.
+
+    Generated before design concepts. Drives enclosure dimensions and
+    component placement in concepts. One plan per project (OneToOne).
+    """
+
+    project = models.OneToOneField(
+        Product, on_delete=models.CASCADE, related_name="internal_layout"
+    )
+    component_positions = models.JSONField(default=dict, blank=True)
+    mounting_requirements = models.JSONField(default=list, blank=True)
+    internal_clearances = models.JSONField(default=dict, blank=True)
+    estimated_width_mm = models.FloatField()
+    estimated_depth_mm = models.FloatField()
+    estimated_height_mm = models.FloatField()
+    space_utilization_pct = models.FloatField(default=0)
+    layout_notes = models.TextField(blank=True)
+    component_hash = models.CharField(max_length=64, blank=True)
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return (
+            f"Layout for {self.project} "
+            f"({self.estimated_width_mm:.0f}×{self.estimated_depth_mm:.0f}×{self.estimated_height_mm:.0f} mm)"
+        )
+
+    @property
+    def dimensions_str(self):
+        return f"{self.estimated_width_mm:.0f}×{self.estimated_depth_mm:.0f}×{self.estimated_height_mm:.0f} mm"
+
+    def is_stale(self) -> bool:
+        from engineering.design import _component_hash
+        return self.component_hash != _component_hash(self.project)
+
+
+# ---------------------------------------------------------------------------
+# Product Render (Design V2 Step 3)
+# ---------------------------------------------------------------------------
+class ProductRender(models.Model):
+    """An AI-generated product render image for a design concept (OpenAI DALL-E 3)."""
+
+    VIEW_FRONT = "front"
+    VIEW_SIDE = "side"
+    VIEW_ISOMETRIC = "isometric"
+    VIEW_CHOICES = [
+        (VIEW_FRONT, "Front"),
+        (VIEW_SIDE, "Side"),
+        (VIEW_ISOMETRIC, "Isometric"),
+    ]
+
+    concept = models.ForeignKey(
+        ProductDesignConcept, on_delete=models.CASCADE, related_name="renders"
+    )
+    view_type = models.CharField(max_length=20, choices=VIEW_CHOICES, default=VIEW_FRONT)
+    image_data = models.BinaryField()
+    image_format = models.CharField(max_length=20, default="svg+xml")
+    prompt_used = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["view_type"]
+
+    def __str__(self):
+        return f"{self.get_view_type_display()} render for {self.concept.name}"
+
+
+# ---------------------------------------------------------------------------
+# Design Impact Event (Design V2 Step 6)
+# ---------------------------------------------------------------------------
+class DesignImpactEvent(models.Model):
+    """Records when a component change affects downstream design artifacts."""
+
+    project = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="design_impact_events"
+    )
+    component_category = models.CharField(max_length=50)
+    change_description = models.TextField()
+    affected_layout = models.BooleanField(default=False)
+    affected_concepts = models.BooleanField(default=False)
+    affected_enclosure = models.BooleanField(default=False)
+    resolved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Impact: {self.change_description[:60]}"
 
 
 # ---------------------------------------------------------------------------

@@ -93,11 +93,31 @@ def _component_hash(project) -> str:
 # ---------------------------------------------------------------------------
 
 def generate(project, user) -> list[ProductDesignConcept]:
-    """Call the LLM and save 2–3 design concepts to the database.
+    """Call the LLM and save 3–5 design concepts to the database.
 
+    Automatically generates or reuses an InternalLayoutPlan first, then
+    passes layout data to the concept generator for physically grounded output.
     Returns the list of saved ProductDesignConcept instances.
     """
+    from . import layout as layout_service
+
     provider = get_provider()
+
+    # Step 1: ensure we have a current internal layout plan
+    layout = None
+    try:
+        layout = layout_service.generate(project, user)
+    except Exception:
+        layout = layout_service.get_current(project)
+
+    # Build layout summary for the concept prompt
+    layout_summary = ""
+    if layout:
+        layout_summary = (
+            f"Estimated envelope: {layout.dimensions_str}. "
+            f"Space utilization: {layout.space_utilization_pct:.0f}%. "
+            f"{layout.layout_notes}"
+        )
 
     components_data = _build_components_context(project)
     spec_summary = _spec_section(project, "overview")[:800] or "No specification yet."
@@ -113,12 +133,14 @@ def generate(project, user) -> list[ProductDesignConcept]:
         cost_target=cost_target,
         manufacturing_method=manufacturing_method,
         safety_requirements=safety_requirements,
+        layout_summary=layout_summary,
     )
 
     saved = []
     for item in concepts_data:
         c = ProductDesignConcept(
             project=project,
+            layout_plan=layout,
             name=item.get("name", "Concept"),
             style=item.get("style", ""),
             rationale=item.get("rationale", ""),

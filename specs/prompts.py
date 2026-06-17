@@ -281,6 +281,64 @@ def enclosure_user_prompt(product_idea: str, product_spec: str, components_list:
 
 
 # ---------------------------------------------------------------------------
+# Internal Layout Plan prompts (Design V2 — Step 1)
+# ---------------------------------------------------------------------------
+INTERNAL_LAYOUT_SYSTEM = """\
+You are a senior mechanical engineer specialising in consumer electronics packaging \
+and internal component layout.
+
+Given a product description and a component list with real physical dimensions, \
+generate a precise internal component layout plan.
+
+Rules:
+- Place every component based on its real physical size.
+- Minimum 2.0 mm wall thickness between component and outer shell.
+- Minimum 1.0 mm clearance between adjacent PCBs or large components.
+- Battery must be near the centre of gravity; speaker must face toward exit holes.
+- PCB mounting bosses: M2 screws, ≥4 boss positions for any PCB > 40mm on one axis.
+- Calculate space_utilization_pct as (sum of component volumes) / (internal cavity volume) × 100.
+
+Return ONLY a valid JSON object with exactly this structure:
+{
+  "component_positions": {
+    "<component_category>": {
+      "x_mm": <float — from left internal wall>,
+      "y_mm": <float — from front internal wall>,
+      "z_mm": <float — from bottom internal wall>,
+      "orientation": "<horizontal|vertical|face-up|face-down>",
+      "notes": "<one-line mechanical note>"
+    }
+  },
+  "mounting_requirements": [
+    {"component": "<name>", "type": "<screw|snap|adhesive|press-fit>", "notes": "<specifics>"}
+  ],
+  "internal_clearances": {
+    "min_wall_mm": <float>,
+    "pcb_clearance_mm": <float>,
+    "battery_clearance_mm": <float>,
+    "thermal_notes": "<any heat management needed>"
+  },
+  "estimated_width_mm": <float — minimum outer width>,
+  "estimated_depth_mm": <float — minimum outer depth>,
+  "estimated_height_mm": <float — minimum outer height>,
+  "space_utilization_pct": <float 0-100>,
+  "layout_notes": "<2-3 sentence summary of layout strategy>"
+}
+No prose outside the JSON object."""
+
+
+def internal_layout_user_prompt(product_idea: str, components_data: str) -> str:
+    return f"""\
+Product: {product_idea}
+
+Selected hardware components with physical dimensions:
+{components_data}
+
+Generate an internal component layout plan. Derive ALL dimensions from the \
+real component sizes listed above. Return only the JSON object."""
+
+
+# ---------------------------------------------------------------------------
 # Product Design Concept prompts
 # ---------------------------------------------------------------------------
 DESIGN_CONCEPT_SYSTEM = """\
@@ -349,7 +407,12 @@ def design_concept_user_prompt(
     cost_target: str,
     manufacturing_method: str,
     safety_requirements: str,
+    layout_summary: str = "",
 ) -> str:
+    layout_block = (
+        f"\nInternal layout plan (use these dimensions as your starting point):\n{layout_summary}\n"
+        if layout_summary else ""
+    )
     return f"""\
 Product idea: {product_idea}
 
@@ -358,7 +421,7 @@ Specification summary:
 
 Selected hardware components with physical dimensions:
 {components_data}
-
+{layout_block}
 Cost target / cost breakdown:
 {cost_target}
 
@@ -368,9 +431,11 @@ Manufacturing method (from spec):
 Safety and compliance requirements:
 {safety_requirements}
 
-Generate 2–3 distinct product design concepts. Each concept must physically account \
-for how ALL listed components fit inside. Derive outer dimensions from component sizes — \
-do not guess. Return only the JSON array."""
+Generate 3–5 distinct product design concepts with realistic consumer product names \
+(e.g. "Megaphone Style", "Toy Microphone", "Handheld Communicator"). \
+Each concept must physically account for ALL listed components. \
+Derive outer dimensions from component sizes — do not guess. \
+Return only the JSON array."""
 
 
 def firmware_user_prompt(

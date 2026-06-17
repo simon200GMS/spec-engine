@@ -144,6 +144,38 @@ class MockProvider(LLMProvider):
         """Return a realistic mock PCB design package for an ESP32-S3 product."""
         return _mock_esp32s3_pcb(mcu_name)
 
+    def generate_internal_layout(self, product_idea: str, components_data: str) -> dict:
+        """Return a realistic mock internal layout plan."""
+        return {
+            "component_positions": {
+                "battery": {"x_mm": 4.0, "y_mm": 4.0, "z_mm": 4.0, "orientation": "vertical", "notes": "Li-Po centred at base for low CG"},
+                "mcu": {"x_mm": 4.0, "y_mm": 4.0, "z_mm": 55.0, "orientation": "face-up", "notes": "PCB above battery, USB-C aligns to bottom edge"},
+                "speaker": {"x_mm": 14.0, "y_mm": 4.0, "z_mm": 95.0, "orientation": "face-up", "notes": "Speaker faces front grille; 3mm acoustic chamber"},
+                "wireless": {"x_mm": 4.0, "y_mm": 4.0, "z_mm": 75.0, "orientation": "vertical", "notes": "BT module piggybacks on MCU PCB"},
+                "charging": {"x_mm": 28.0, "y_mm": 4.0, "z_mm": 5.0, "orientation": "face-down", "notes": "USB-C port flush with bottom edge"},
+            },
+            "mounting_requirements": [
+                {"component": "MCU PCB", "type": "screw", "notes": "4× M2 boss, 3mm from corners"},
+                {"component": "Battery", "type": "adhesive", "notes": "3M VHB foam pad + retention rib"},
+                {"component": "Speaker", "type": "snap", "notes": "Speaker basket snaps into circular recess"},
+            ],
+            "internal_clearances": {
+                "min_wall_mm": 2.5,
+                "pcb_clearance_mm": 1.0,
+                "battery_clearance_mm": 0.8,
+                "thermal_notes": "ESP32-S3 peak 500mW — add 2mm vent slot on rear face near MCU",
+            },
+            "estimated_width_mm": 68.0,
+            "estimated_depth_mm": 22.0,
+            "estimated_height_mm": 118.0,
+            "space_utilization_pct": 71.0,
+            "layout_notes": (
+                "Battery at base for grip balance. MCU PCB stacks above battery. "
+                "Speaker at top to maximise acoustic path length. "
+                "USB-C centred on bottom edge. Total internal volume 118cm³, components occupy 71%."
+            ),
+        }
+
     def generate_design_concepts(
         self,
         product_idea: str,

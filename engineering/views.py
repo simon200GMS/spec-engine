@@ -569,9 +569,17 @@ def generate_pcb(request, pk):
 @role_required(*WORKSPACE)
 def design_concepts(request, pk):
     import json
+    from . import layout as layout_service
     project, ctx = _project_ctx(request, pk, "design")
-    concepts = list(project.design_concepts.order_by("-created_at"))
+    concepts = list(
+        project.design_concepts.prefetch_related("renders").order_by("-created_at")
+    )
     selected = next((c for c in concepts if c.is_selected), None)
+    layout = layout_service.get_current(project)
+    layout_stale = layout_service.is_stale(project)
+    impact_events = list(
+        project.design_impact_events.filter(resolved=False).order_by("-created_at")[:5]
+    )
     concepts_json = json.dumps([{
         "pk": c.pk,
         "outer_width_mm": c.outer_width_mm,
@@ -587,6 +595,9 @@ def design_concepts(request, pk):
         "selected": selected,
         "has_concepts": bool(concepts),
         "concepts_json": concepts_json,
+        "layout": layout,
+        "layout_stale": layout_stale,
+        "impact_events": impact_events,
     })
     return render(request, "engineering/design_concepts.html", ctx)
 
@@ -622,6 +633,59 @@ def select_design_concept(request, pk, concept_id):
     except Exception as exc:
         messages.error(request, f"Could not select concept: {exc}")
     return redirect("engineering:design_concepts", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def generate_internal_layout(request, pk):
+    import logging
+    from . import layout as layout_service
+    logger = logging.getLogger(__name__)
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        plan = layout_service.generate(project, request.user)
+        messages.success(
+            request,
+            f"Internal layout generated: {plan.dimensions_str}, "
+            f"{plan.space_utilization_pct:.0f}% space utilization."
+        )
+    except Exception as exc:
+        logger.exception("Layout generation failed for project %s", pk)
+        messages.error(request, f"Layout generation failed: {exc}")
+    return redirect("engineering:design_concepts", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def generate_concept_renders(request, pk, concept_id):
+    import logging
+    from . import render as render_service
+    from . import layout as layout_service
+    logger = logging.getLogger(__name__)
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        concept = project.design_concepts.get(pk=concept_id)
+        layout = layout_service.get_current(project)
+        renders = render_service.generate_renders(concept, layout)
+        messages.success(request, f'Generated {len(renders)} renders for "{concept.name}".')
+    except Exception as exc:
+        logger.exception("Render generation failed for concept %s", concept_id)
+        messages.error(request, f"Render generation failed: {exc}")
+    return redirect("engineering:design_concepts", pk=pk)
+
+
+def serve_render(request, pk, render_id):
+    from django.http import HttpResponse
+    from .models import ProductRender
+    render_obj = get_object_or_404(ProductRender, pk=render_id, concept__project_id=pk)
+    return HttpResponse(
+        bytes(render_obj.image_data),
+        content_type=f"image/{render_obj.image_format}",
+    )
 
 
 # ---------------------------------------------------------------------------

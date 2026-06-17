@@ -1,0 +1,68 @@
+"""Internal Component Layout Plan generation (Design V2 — Step 1).
+
+Analyses component dimensions and generates a structured internal layout:
+component positions, mounting requirements, clearances, and the minimum
+enclosure envelope. This layout feeds Step 2 (concept generation) and
+Step 5 (enclosure CAD generation).
+"""
+
+from __future__ import annotations
+
+from specs.llm import get_provider
+
+from .models import InternalLayoutPlan
+
+
+def _component_hash(project) -> str:
+    from .design import _component_hash as ch
+    return ch(project)
+
+
+def get_current(project) -> InternalLayoutPlan | None:
+    return getattr(project, "internal_layout", None)
+
+
+def is_stale(project) -> bool:
+    plan = get_current(project)
+    if not plan:
+        return True
+    return plan.component_hash != _component_hash(project)
+
+
+def generate(project, user) -> InternalLayoutPlan:
+    """Call LLM to generate an internal component layout plan and persist it."""
+    from .design import _build_components_context
+
+    components_data = _build_components_context(project)
+    provider = get_provider()
+
+    layout_data = provider.generate_internal_layout(
+        product_idea=str(project.idea or ""),
+        components_data=components_data,
+    )
+
+    comp_hash = _component_hash(project)
+
+    plan, _ = InternalLayoutPlan.objects.update_or_create(
+        project=project,
+        defaults={
+            "component_positions": layout_data.get("component_positions", {}),
+            "mounting_requirements": layout_data.get("mounting_requirements", []),
+            "internal_clearances": layout_data.get("internal_clearances", {}),
+            "estimated_width_mm": float(layout_data.get("estimated_width_mm", 80)),
+            "estimated_depth_mm": float(layout_data.get("estimated_depth_mm", 30)),
+            "estimated_height_mm": float(layout_data.get("estimated_height_mm", 140)),
+            "space_utilization_pct": float(layout_data.get("space_utilization_pct", 0)),
+            "layout_notes": layout_data.get("layout_notes", ""),
+            "component_hash": comp_hash,
+            "generated_by": user,
+        },
+    )
+
+    # Flag all existing design concepts as stale — layout changed
+    project.design_concepts.filter(is_selected=True).update(
+        is_stale=True,
+        stale_reason="Internal layout was regenerated — component positions may have changed.",
+    )
+
+    return plan

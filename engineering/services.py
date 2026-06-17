@@ -143,10 +143,21 @@ def change_component(project, category, *, component=None, name_override="",
         # Flag selected design concepts as stale — they were generated from old components
         try:
             from .design import flag_stale_concepts
-            flag_stale_concepts(
-                project,
-                reason=f"{pc.get_category_display()} changed: {old_label} → {new_label}",
+            from .models import DesignImpactEvent
+            change_desc = f"{pc.get_category_display()} changed: {old_label} → {new_label}"
+            flag_stale_concepts(project, reason=change_desc)
+            # Log impact event so engineers can see what needs regeneration
+            layout = getattr(project, "internal_layout", None)
+            DesignImpactEvent.objects.create(
+                project=project,
+                component_category=category,
+                change_description=change_desc,
+                affected_layout=True,
+                affected_concepts=True,
+                affected_enclosure=True,
             )
+            # Mark layout as stale via hash mismatch (no explicit field needed —
+            # InternalLayoutPlan.is_stale() compares component_hash at query time)
         except Exception:
             pass
         # Emit a lifecycle event so the agent runtime can react (cost/risk re-eval).

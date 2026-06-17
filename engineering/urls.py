@@ -42,8 +42,11 @@ urlpatterns = [
     path("p/<int:pk>/pcb/download/kicad-pcb/", views.download_kicad_pcb, name="download_kicad_pcb"),
 
     path("p/<int:pk>/design/", views.design_concepts, name="design_concepts"),
+    path("p/<int:pk>/design/layout/", views.generate_internal_layout, name="generate_internal_layout"),
     path("p/<int:pk>/design/generate/", views.generate_design_concepts, name="generate_design_concepts"),
     path("p/<int:pk>/design/<int:concept_id>/select/", views.select_design_concept, name="select_design_concept"),
+    path("p/<int:pk>/design/<int:concept_id>/render/", views.generate_concept_renders, name="generate_concept_renders"),
+    path("p/<int:pk>/design/renders/<int:render_id>/", views.serve_render, name="serve_render"),
 
     path("p/<int:pk>/enclosure/", views.enclosure, name="enclosure"),
     path("p/<int:pk>/enclosure/generate/", views.generate_enclosure, name="generate_enclosure"),
