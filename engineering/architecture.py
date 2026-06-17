@@ -1,15 +1,16 @@
 """Product Architecture Engine (Design V3 — Step 0).
 
-Detects the product category from the idea + hardware components, then
-generates a set of usage-first architecture options for the engineer to choose
-from. The selected architecture drives:
-  - Where every component must live (component_placement_strategy)
-  - Ergonomic dimension targets (ergonomics block)
-  - Form factor identity cues (visual_identity / category_cues)
+Two modes:
+  1. Template-driven (preferred): user picks a hardcoded structural template
+     from templates_library.py. Regions are defined BEFORE component placement;
+     components are fitted INTO those regions.
+  2. LLM-generated (fallback): call the LLM to produce architecture options
+     when no template matches.
 
-The layout (Step 1) and design concepts (Step 2) are generated only after an
-architecture is selected, so they are constrained by usage paradigm, not by an
-arbitrary rectangular envelope.
+The selected architecture drives:
+  - Structural regions (where components must live)
+  - Ergonomic dimension targets
+  - Form factor identity cues (visual language / category cues)
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 from specs.llm import get_provider
 
 from .models import ProductArchitecture
+from . import templates_library as tlib
 
 
 def _component_hash(project) -> str:
@@ -63,6 +65,51 @@ def generate(project, user) -> ProductArchitecture:
     return arch
 
 
+def apply_template(project, template_key: str, user) -> ProductArchitecture:
+    """Apply a hardcoded architecture template (no LLM required).
+
+    Runs component fit analysis immediately so the UI can show warnings.
+    Clears any previously LLM-generated selection so the template takes over.
+    """
+    template = tlib.get_template(template_key)
+    if not template:
+        raise ValueError(f"Unknown architecture template: {template_key!r}")
+
+    fit = tlib.fit_components(template, project)
+    summary = fit.pop("_summary", {})
+
+    region_assignments = {
+        rk: {
+            "region_key": rk,
+            "label": v["region"].label,
+            "component": v["component"],
+            "fits": v["fits"],
+            "notes": v["notes"],
+            "required": v["region"].required,
+        }
+        for rk, v in fit.items()
+    }
+
+    dims = tlib.compute_dimensions_from_template(template, project)
+    comp_hash = _component_hash(project)
+
+    arch, _ = ProductArchitecture.objects.update_or_create(
+        project=project,
+        defaults={
+            "category": template.category,
+            "category_display": template.category_display,
+            "template_key": template_key,
+            "region_assignments": region_assignments,
+            "fit_analysis": {**summary, "dimensions": dims},
+            "architecture_options": [],
+            "selected_option_index": None,
+            "component_hash": comp_hash,
+            "generated_by": user,
+        },
+    )
+    return arch
+
+
 def select_option(project, option_index: int) -> ProductArchitecture:
     """Select one architecture option by index."""
     arch = get_current(project)
@@ -80,6 +127,33 @@ def get_architecture_summary(project) -> str:
     arch = get_current(project)
     if not arch or not arch.has_selection:
         return ""
+
+    # Template-driven path
+    if arch.has_template:
+        template = tlib.get_template(arch.template_key)
+        if not template:
+            return ""
+        lines = [
+            f"Architecture Template: {template.name} ({template.category_display})",
+            f"Description: {template.description}",
+            f"Grip zone: {template.grip_zone}",
+            f"Nominal dimensions: {template.nominal_w_mm}W × "
+            f"{template.nominal_h_mm}H × {template.nominal_d_mm}D mm",
+            "Structural regions (components must fit within these zones):",
+        ]
+        for region in template.regions:
+            req = "required" if region.required else "optional"
+            lines.append(f"  [{req}] {region.label}: {region.notes or 'no extra notes'}")
+        dims = (arch.fit_analysis or {}).get("dimensions", {})
+        if dims:
+            lines.append(
+                f"Adjusted dimensions from component fit: "
+                f"{dims.get('width_mm')}W × {dims.get('height_mm')}H × {dims.get('depth_mm')}D mm"
+            )
+        lines.append(f"Visual identity cues: {', '.join(template.identity_cues)}")
+        return "\n".join(lines)
+
+    # LLM-generated path (legacy)
     opt = arch.selected_option
     if not opt:
         return ""

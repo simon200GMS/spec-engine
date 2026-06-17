@@ -610,6 +610,10 @@ class ProductArchitecture(models.Model):
     category_display = models.CharField(max_length=100, blank=True)
     architecture_options = models.JSONField(default=list, blank=True)
     selected_option_index = models.IntegerField(null=True, blank=True)
+    # Template-driven architecture fields (Design V3.1)
+    template_key = models.CharField(max_length=64, blank=True)
+    region_assignments = models.JSONField(default=dict, blank=True)
+    fit_analysis = models.JSONField(default=dict, blank=True)
     component_hash = models.CharField(max_length=64, blank=True)
     generated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -637,7 +641,11 @@ class ProductArchitecture(models.Model):
 
     @property
     def has_selection(self) -> bool:
-        return self.selected_option_index is not None
+        return self.selected_option_index is not None or bool(self.template_key)
+
+    @property
+    def has_template(self) -> bool:
+        return bool(self.template_key)
 
 
 # ---------------------------------------------------------------------------

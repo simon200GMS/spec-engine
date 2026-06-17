@@ -606,6 +606,41 @@ def select_product_architecture(request, pk, option_index):
     return redirect("engineering:design_concepts", pk=pk)
 
 
+@require_POST
+@role_required("can_engineer", "is_admin")
+def apply_architecture_template(request, pk, template_key):
+    from . import architecture as arch_service
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    try:
+        arch = arch_service.apply_template(project, template_key, request.user)
+        fit = arch.fit_analysis or {}
+        ok = fit.get("ok", 0)
+        warn = fit.get("warn", 0)
+        missing = fit.get("missing", 0)
+        messages.success(
+            request,
+            f"Template '{arch.category_display}' applied — "
+            f"{ok} component(s) fit, {warn} size warnings, {missing} unassigned regions."
+        )
+    except Exception as exc:
+        messages.error(request, f"Could not apply template: {exc}")
+    return redirect("engineering:design_concepts", pk=pk)
+
+
+def serve_architecture_template_svg(request, template_key):
+    """Serve a template SVG diagram (no auth required — public structure diagram)."""
+    from django.http import HttpResponse
+    from . import templates_library as tlib
+    template = tlib.get_template(template_key)
+    if not template:
+        from django.http import Http404
+        raise Http404(f"Template {template_key!r} not found")
+    svg_bytes = tlib.render_template_svg(template)
+    return HttpResponse(svg_bytes, content_type="image/svg+xml")
+
+
 # ---------------------------------------------------------------------------
 # Product Design Concepts
 # ---------------------------------------------------------------------------
@@ -616,6 +651,7 @@ def design_concepts(request, pk):
     project, ctx = _project_ctx(request, pk, "design")
     from . import architecture as arch_service
     from . import scoring as scoring_service
+    from . import templates_library as tlib
     concepts = list(
         project.design_concepts.prefetch_related("renders").order_by("-created_at")
     )
@@ -650,6 +686,11 @@ def design_concepts(request, pk):
         "screen_placement": c.screen_placement or {},
         "port_placement": c.port_placement or [],
     } for c in concepts])
+    # Template library — detect suggestions for this product idea
+    all_tpls = tlib.all_templates()
+    suggested_tpls = tlib.detect_matching_templates(str(project.idea or ""))
+    suggested_keys = {t.key for t in suggested_tpls}
+
     ctx.update({
         "concepts": concepts,
         "selected": selected,
@@ -661,6 +702,8 @@ def design_concepts(request, pk):
         "layout_stale": layout_stale,
         "impact_events": impact_events,
         "packaging": packaging,
+        "arch_templates": all_tpls,
+        "suggested_template_keys": suggested_keys,
     })
     return render(request, "engineering/design_concepts.html", ctx)
 

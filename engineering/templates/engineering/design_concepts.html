@@ -34,7 +34,37 @@
 .sb-stale   { background:#78350f; color:#fcd34d; }
 .sb-pending { background:#1e293b; color:#64748b; }
 
-/* ── Architecture grid ── */
+/* ── Architecture template gallery ── */
+.tpl-gallery { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px,1fr)); gap:16px; margin-bottom:20px; }
+.tpl-card { border:2px solid var(--border,#333); border-radius:10px; overflow:hidden; background:rgba(255,255,255,.02); cursor:pointer; transition:border-color .15s, background .15s; position:relative; }
+.tpl-card:hover { border-color:#3b82f6; background:rgba(59,130,246,.04); }
+.tpl-card.selected { border-color:#22c55e; background:rgba(34,197,94,.05); }
+.tpl-card.suggested { border-color:#7c3aed; }
+.tpl-svg-wrap { background:#0f172a; display:flex; align-items:center; justify-content:center; height:160px; overflow:hidden; }
+.tpl-svg-wrap img { max-width:100%; max-height:100%; object-fit:contain; }
+.tpl-body { padding:12px 14px; }
+.tpl-name { font-size:.9rem; font-weight:700; margin:0 0 3px; }
+.tpl-tagline { font-size:.75rem; color:#94a3b8; margin:0 0 8px; line-height:1.4; font-style:italic; }
+.tpl-regions { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; }
+.tpl-region { font-size:.68rem; padding:1px 6px; border-radius:8px; background:rgba(59,130,246,.12); color:#93c5fd; }
+.tpl-region.optional { background:rgba(255,255,255,.05); color:#64748b; }
+.tpl-badge { position:absolute; top:8px; right:8px; font-size:.65rem; padding:2px 6px; border-radius:6px; font-weight:700; }
+.tpl-badge-selected  { background:#166534; color:#86efac; }
+.tpl-badge-suggested { background:#4c1d95; color:#c4b5fd; }
+.tpl-select-btn { width:100%; margin-top:4px; }
+
+/* ── Fit analysis ── */
+.fit-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px,1fr)); gap:8px; margin:12px 0; }
+.fit-row { display:flex; align-items:center; gap:8px; font-size:.78rem; padding:6px 10px; border-radius:6px; background:rgba(255,255,255,.03); }
+.fit-icon { font-size:.9rem; flex-shrink:0; }
+.fit-label { flex:1; color:#cbd5e1; }
+.fit-comp  { color:#7c3aed; font-size:.72rem; }
+.fit-notes { color:#ef4444; font-size:.7rem; margin-top:2px; }
+.fit-ok { border-left:3px solid #22c55e; }
+.fit-warn { border-left:3px solid #f59e0b; }
+.fit-missing { border-left:3px solid #475569; }
+
+/* ── Architecture grid (LLM mode legacy) ── */
 .arch-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px,1fr)); gap:16px; margin-bottom:16px; }
 .arch-card { border:2px solid var(--border,#333); border-radius:10px; padding:16px; background:rgba(255,255,255,.02); cursor:pointer; transition:border-color .15s, background .15s; position:relative; }
 .arch-card:hover { border-color:#3b82f6; background:rgba(59,130,246,.06); }
@@ -217,117 +247,152 @@
 {% endif %}
 
 <!-- ══════════════════════════════════════════════════════════════════════
-     STEP 1 — Product Architecture
+     STEP 1 — Product Architecture Template
      ══════════════════════════════════════════════════════════════════════ -->
 <div class="section-card">
   <h3>
-    Step 1 — Product Architecture
-    {% if arch and arch.has_selection %}
+    Step 1 — Architecture Template
+    {% if arch and arch.has_template %}
+      <span class="step-badge sb-done">✓ {{ arch.category_display }}</span>
+    {% elif arch and arch.has_selection %}
       <span class="step-badge sb-done">✓ {{ arch.selected_option.name }}</span>
-    {% elif arch %}
-      <span class="step-badge sb-stale">Choose an architecture below</span>
+    {% else %}
+      <span class="step-badge sb-pending">Pick a template</span>
     {% endif %}
     {% if arch_stale and arch %}<span class="step-badge sb-stale">Stale — components changed</span>{% endif %}
   </h3>
 
-  {% if arch %}
-    <p class="sub">
-      Category: <strong>{{ arch.category_display }}</strong> ·
-      {{ arch.architecture_options|length }} architectures ·
-      generated {{ arch.created_at|date:"M j, Y H:i" }}
+  <!-- Active template: fit analysis -->
+  {% if arch and arch.has_template %}
+  <p class="sub">
+    Template: <strong>{{ arch.category_display }}</strong> · applied {{ arch.updated_at|date:"M j, Y H:i" }}
+    {% with fit=arch.fit_analysis %}
+    · <span style="color:#22c55e">{{ fit.ok }} fit</span>
+    {% if fit.warn %} · <span style="color:#f59e0b">{{ fit.warn }} warnings</span>{% endif %}
+    {% if fit.missing %} · <span style="color:#64748b">{{ fit.missing }} unassigned</span>{% endif %}
+    {% endwith %}
+  </p>
+  {% if arch.region_assignments %}
+  <div class="fit-grid">
+    {% for rkey, r in arch.region_assignments.items %}
+    <div class="fit-row {% if r.fits == True %}fit-ok{% elif r.fits == False %}fit-warn{% else %}fit-missing{% endif %}">
+      <span class="fit-icon">{% if r.fits == True %}✓{% elif r.fits == False %}⚠{% else %}—{% endif %}</span>
+      <div>
+        <div class="fit-label">{{ r.label }}</div>
+        {% if r.component %}<div class="fit-comp">{{ r.component }}</div>{% endif %}
+        {% if r.fits == False %}<div class="fit-notes">{{ r.notes }}</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% with dims=arch.fit_analysis.dimensions %}{% if dims %}
+  <p style="font-size:.8rem;color:#64748b;margin:0 0 12px;">
+    Derived enclosure: <strong style="color:#60a5fa">{{ dims.width_mm }}W × {{ dims.height_mm }}H × {{ dims.depth_mm }}D mm</strong>
+  </p>
+  {% endif %}{% endwith %}
+  {% endif %}
+
+  <!-- Template gallery -->
+  <div style="margin-bottom:10px;">
+    {% if suggested_template_keys %}
+    <p style="font-size:.78rem;color:#7c3aed;margin:0 0 10px;">
+      ✦ Highlighted templates match your product idea
     </p>
+    {% endif %}
+  </div>
 
-    {% if arch.architecture_options %}
-    <div class="arch-grid">
-      {% for opt in arch.architecture_options %}
-      <div class="arch-card {% if arch.selected_option_index == forloop.counter0 %}selected{% endif %}">
-        {% if arch.selected_option_index == forloop.counter0 %}
-        <div style="position:absolute;top:10px;right:10px;font-size:.68rem;background:#166534;color:#86efac;padding:2px 7px;border-radius:8px;font-weight:700;">✓ Selected</div>
-        {% endif %}
-        <div class="arch-card-header">
-          <span class="arch-name">{{ opt.name }}</span>
-          <span class="arch-form">{{ opt.form_factor }}</span>
-        </div>
-        <p class="arch-tagline">"{{ opt.tagline }}"</p>
+  <div class="tpl-gallery">
+    {% for tpl in arch_templates %}
+    {% with is_selected=arch.template_key == tpl.key is_suggested=tpl.key in suggested_template_keys %}
+    <div class="tpl-card {% if is_selected %}selected{% elif is_suggested %}suggested{% endif %}">
+      {% if is_selected %}
+        <span class="tpl-badge tpl-badge-selected">✓ Active</span>
+      {% elif is_suggested %}
+        <span class="tpl-badge tpl-badge-suggested">✦ Suggested</span>
+      {% endif %}
 
-        <!-- Interaction zones -->
-        <div class="arch-zones">
-          {% if opt.interaction_zones.primary %}
-          <div class="arch-zone">
-            <div class="z-label">Primary</div>
-            <div class="z-val">{{ opt.interaction_zones.primary }}</div>
-          </div>
-          {% endif %}
-          {% if opt.interaction_zones.secondary %}
-          <div class="arch-zone">
-            <div class="z-label">Secondary</div>
-            <div class="z-val">{{ opt.interaction_zones.secondary }}</div>
-          </div>
-          {% endif %}
-        </div>
+      <!-- SVG structural diagram -->
+      <div class="tpl-svg-wrap">
+        <img src="{% url 'engineering:architecture_template_svg' tpl.key %}"
+             alt="{{ tpl.name }} structure diagram"
+             loading="lazy">
+      </div>
 
-        <!-- Component placement -->
-        <div class="arch-placement">
-          <div class="p-title">Component placement</div>
-          {% if opt.component_placement_strategy.speaker %}
-          <div class="arch-comp-row">
-            <span class="arch-comp-label">Speaker</span>
-            <span class="arch-comp-desc">{{ opt.component_placement_strategy.speaker }}</span>
-          </div>
-          {% endif %}
-          {% if opt.component_placement_strategy.microphone %}
-          <div class="arch-comp-row">
-            <span class="arch-comp-label">Mic</span>
-            <span class="arch-comp-desc">{{ opt.component_placement_strategy.microphone }}</span>
-          </div>
-          {% endif %}
-          {% if opt.component_placement_strategy.battery %}
-          <div class="arch-comp-row">
-            <span class="arch-comp-label">Battery</span>
-            <span class="arch-comp-desc">{{ opt.component_placement_strategy.battery }}</span>
-          </div>
-          {% endif %}
+      <div class="tpl-body">
+        <div class="tpl-name">{{ tpl.name }}</div>
+        <p class="tpl-tagline">{{ tpl.tagline }}</p>
+
+        <!-- Regions -->
+        <div class="tpl-regions">
+          {% for region in tpl.regions %}
+          <span class="tpl-region {% if not region.required %}optional{% endif %}">
+            {{ region.label }}
+          </span>
+          {% endfor %}
         </div>
 
-        <!-- Ergonomic targets -->
-        {% if opt.ergonomics %}
-        <div class="arch-ergo">
-          {% if opt.ergonomics.target_height_mm %}<span class="ergo-pill">H {{ opt.ergonomics.target_height_mm }}mm</span>{% endif %}
-          {% if opt.ergonomics.target_width_mm %}<span class="ergo-pill">W {{ opt.ergonomics.target_width_mm }}mm</span>{% endif %}
-          {% if opt.ergonomics.target_depth_mm %}<span class="ergo-pill">D {{ opt.ergonomics.target_depth_mm }}mm</span>{% endif %}
-          {% if opt.ergonomics.target_weight_g %}<span class="ergo-pill">~{{ opt.ergonomics.target_weight_g }}g</span>{% endif %}
-          {% if opt.ergonomics.grip_diameter_mm %}<span class="ergo-pill">Grip ⌀{{ opt.ergonomics.grip_diameter_mm }}mm</span>{% endif %}
-        </div>
-        {% endif %}
-
-        <!-- Category cues -->
-        {% if opt.category_cues %}
-        <div class="arch-cues">
-          {% for cue in opt.category_cues %}<span class="cue-chip">{{ cue }}</span>{% endfor %}
-        </div>
-        {% endif %}
-
-        <form method="post" action="{% url 'engineering:select_product_architecture' project.pk forloop.counter0 %}" class="arch-select-btn">
+        <form method="post" action="{% url 'engineering:apply_architecture_template' project.pk tpl.key %}">
           {% csrf_token %}
-          <button type="submit" class="btn {% if arch.selected_option_index == forloop.counter0 %}btn-success{% else %}btn-outline{% endif %} btn-sm" style="width:100%">
-            {% if arch.selected_option_index == forloop.counter0 %}✓ Selected{% else %}Select this architecture{% endif %}
+          <button type="submit" class="btn {% if is_selected %}btn-success{% elif is_suggested %}btn-violet{% else %}btn-outline{% endif %} btn-sm tpl-select-btn">
+            {% if is_selected %}✓ Applied{% else %}Apply Template{% endif %}
           </button>
         </form>
       </div>
-      {% endfor %}
     </div>
-    {% endif %}
+    {% endwith %}
+    {% endfor %}
+  </div>
 
-  {% else %}
-    <p class="sub">No architecture generated yet. The AI will detect your product category and generate usage-first architecture options — how the product is held, operated, and structured — before calculating any dimensions.</p>
-  {% endif %}
-
-  <form method="post" action="{% url 'engineering:generate_product_architectures' project.pk %}">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-violet btn-sm">
-      {% if arch %}↻ Re-detect Architecture{% else %}Detect Architecture (Step 1){% endif %}
-    </button>
-  </form>
+  <!-- Advanced: LLM-generated architecture (collapsed by default) -->
+  <details style="margin-top:8px;">
+    <summary style="font-size:.8rem;color:#64748b;cursor:pointer;padding:6px 0;">Advanced — AI-generated architecture options</summary>
+    <div style="margin-top:12px;">
+      {% if arch and arch.architecture_options %}
+      <div class="arch-grid">
+        {% for opt in arch.architecture_options %}
+        <div class="arch-card {% if arch.selected_option_index == forloop.counter0 %}selected{% endif %}">
+          {% if arch.selected_option_index == forloop.counter0 %}
+          <div style="position:absolute;top:10px;right:10px;font-size:.68rem;background:#166534;color:#86efac;padding:2px 7px;border-radius:8px;font-weight:700;">✓ Selected</div>
+          {% endif %}
+          <div class="arch-card-header">
+            <span class="arch-name">{{ opt.name }}</span>
+            <span class="arch-form">{{ opt.form_factor }}</span>
+          </div>
+          <p class="arch-tagline">"{{ opt.tagline }}"</p>
+          {% if opt.interaction_zones %}
+          <div class="arch-zones">
+            {% if opt.interaction_zones.primary %}
+            <div class="arch-zone"><div class="z-label">Primary</div><div class="z-val">{{ opt.interaction_zones.primary }}</div></div>
+            {% endif %}
+            {% if opt.interaction_zones.secondary %}
+            <div class="arch-zone"><div class="z-label">Secondary</div><div class="z-val">{{ opt.interaction_zones.secondary }}</div></div>
+            {% endif %}
+          </div>
+          {% endif %}
+          {% if opt.category_cues %}
+          <div class="arch-cues">{% for cue in opt.category_cues %}<span class="cue-chip">{{ cue }}</span>{% endfor %}</div>
+          {% endif %}
+          <form method="post" action="{% url 'engineering:select_product_architecture' project.pk forloop.counter0 %}" class="arch-select-btn">
+            {% csrf_token %}
+            <button type="submit" class="btn {% if arch.selected_option_index == forloop.counter0 %}btn-success{% else %}btn-outline{% endif %} btn-sm" style="width:100%">
+              {% if arch.selected_option_index == forloop.counter0 %}✓ Selected{% else %}Select{% endif %}
+            </button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p style="font-size:.82rem;color:#555;margin:0 0 10px;">No AI architecture generated yet.</p>
+      {% endif %}
+      <form method="post" action="{% url 'engineering:generate_product_architectures' project.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline btn-sm">
+          {% if arch and arch.architecture_options %}↻ Re-generate AI Architecture{% else %}Generate AI Architecture{% endif %}
+        </button>
+      </form>
+    </div>
+  </details>
 </div>
 
 <!-- ══════════════════════════════════════════════════════════════════════

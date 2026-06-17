@@ -46,15 +46,30 @@ def generate(project, user) -> InternalLayoutPlan:
 
     comp_hash = _component_hash(project)
 
+    # When a template is applied, use its derived dimensions as the floor
+    template_dims = {}
+    arch = arch_service.get_current(project)
+    if arch and arch.has_template:
+        template_dims = (arch.fit_analysis or {}).get("dimensions", {})
+
     plan, _ = InternalLayoutPlan.objects.update_or_create(
         project=project,
         defaults={
             "component_positions": layout_data.get("component_positions", {}),
             "mounting_requirements": layout_data.get("mounting_requirements", []),
             "internal_clearances": layout_data.get("internal_clearances", {}),
-            "estimated_width_mm": float(layout_data.get("estimated_width_mm", 80)),
-            "estimated_depth_mm": float(layout_data.get("estimated_depth_mm", 30)),
-            "estimated_height_mm": float(layout_data.get("estimated_height_mm", 140)),
+            "estimated_width_mm": max(
+                float(layout_data.get("estimated_width_mm", 80)),
+                float(template_dims.get("width_mm", 0)),
+            ),
+            "estimated_depth_mm": max(
+                float(layout_data.get("estimated_depth_mm", 30)),
+                float(template_dims.get("depth_mm", 0)),
+            ),
+            "estimated_height_mm": max(
+                float(layout_data.get("estimated_height_mm", 140)),
+                float(template_dims.get("height_mm", 0)),
+            ),
             "space_utilization_pct": float(layout_data.get("space_utilization_pct", 0)),
             "layout_notes": layout_data.get("layout_notes", ""),
             "component_hash": comp_hash,
