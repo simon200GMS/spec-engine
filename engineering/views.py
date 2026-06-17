@@ -568,13 +568,25 @@ def generate_pcb(request, pk):
 # ---------------------------------------------------------------------------
 @role_required(*WORKSPACE)
 def design_concepts(request, pk):
+    import json
     project, ctx = _project_ctx(request, pk, "design")
     concepts = list(project.design_concepts.order_by("-created_at"))
     selected = next((c for c in concepts if c.is_selected), None)
+    concepts_json = json.dumps([{
+        "pk": c.pk,
+        "outer_width_mm": c.outer_width_mm,
+        "outer_depth_mm": c.outer_depth_mm,
+        "outer_height_mm": c.outer_height_mm,
+        "button_placement": c.button_placement or [],
+        "speaker_placement": c.speaker_placement or {},
+        "screen_placement": c.screen_placement or {},
+        "port_placement": c.port_placement or [],
+    } for c in concepts])
     ctx.update({
         "concepts": concepts,
         "selected": selected,
         "has_concepts": bool(concepts),
+        "concepts_json": concepts_json,
     })
     return render(request, "engineering/design_concepts.html", ctx)
 
