@@ -309,25 +309,30 @@
 
     <p class="concept-rationale">{{ c.rationale }}</p>
 
+    {% if c.front_layout %}
     <p class="concept-section-label">Front</p>
     <p class="concept-section-body">{{ c.front_layout }}</p>
-
+    {% endif %}
+    {% if c.back_layout %}
     <p class="concept-section-label">Back</p>
     <p class="concept-section-body">{{ c.back_layout }}</p>
-
+    {% endif %}
+    {% if c.side_layout %}
     <p class="concept-section-label">Edges</p>
     <p class="concept-section-body">{{ c.side_layout }}</p>
+    {% endif %}
 
     {% if c.button_placement %}
     <p class="concept-section-label">Buttons ({{ c.button_placement|length }})</p>
     <table class="placement-table">
-      <thead><tr><th>Name</th><th>Face</th><th>Ø</th></tr></thead>
+      <thead><tr><th>Name</th><th>Face</th><th>Pos</th><th>Ø</th></tr></thead>
       <tbody>
         {% for btn in c.button_placement %}
         <tr>
-          <td>{{ btn.name }}</td>
+          <td>{{ btn.name|default:btn.label|default:"Button" }}</td>
           <td><span class="face-chip {{ btn.face }}">{{ btn.face }}</span></td>
-          <td>{{ btn.diameter_mm }} mm</td>
+          <td>{{ btn.x_pct|floatformat:2 }}, {{ btn.y_pct|floatformat:2 }}</td>
+          <td>{{ btn.diameter_mm|default:btn.size_mm|default:"—" }} mm</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -338,7 +343,8 @@
     <p class="concept-section-label">Speaker</p>
     <p class="concept-section-body">
       <span class="face-chip {{ c.speaker_placement.face }}">{{ c.speaker_placement.face }}</span>
-      {{ c.speaker_placement.width_mm }}×{{ c.speaker_placement.height_mm }} mm · {{ c.speaker_placement.type }}
+      {% if c.speaker_placement.width_mm %}{{ c.speaker_placement.width_mm }}×{{ c.speaker_placement.height_mm }} mm{% endif %}
+      {% if c.speaker_placement.type %} · {{ c.speaker_placement.type }}{% endif %}
     </p>
     {% endif %}
 
@@ -346,13 +352,17 @@
     <p class="concept-section-label">Ports</p>
     {% for port in c.port_placement %}
     <p class="concept-section-body" style="margin-bottom:2px;">
-      <span class="face-chip {{ port.face }}">{{ port.face }}</span> {{ port.name }} — {{ port.width_mm }}×{{ port.height_mm }} mm
+      <span class="face-chip {{ port.face }}">{{ port.face }}</span>
+      {{ port.name|default:port.label|default:"Port" }}
+      {% if port.width_mm %} — {{ port.width_mm }}×{{ port.height_mm }} mm{% endif %}
     </p>
     {% endfor %}
     {% endif %}
 
+    {% if c.material_suggestion %}
     <p class="concept-section-label">Material</p>
     <p class="concept-section-body">{{ c.material_suggestion }}</p>
+    {% endif %}
 
     <div class="concept-footer">
       {% if not c.is_selected %}
