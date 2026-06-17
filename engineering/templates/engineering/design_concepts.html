@@ -198,9 +198,73 @@
 .empty-state { text-align:center; padding:56px 20px; border:2px dashed var(--border,#333); border-radius:10px; }
 .empty-state h3 { margin:0 0 8px; font-size:1rem; }
 .empty-state p  { color:#888; font-size:.88rem; margin:0 0 20px; }
+
+/* ── Generation progress overlay ── */
+#gen-overlay {
+  display:none; position:fixed; inset:0; z-index:9999;
+  background:rgba(0,0,0,.72); backdrop-filter:blur(4px);
+  align-items:center; justify-content:center;
+}
+#gen-overlay.active { display:flex; }
+.gen-panel {
+  width:440px; max-width:92vw;
+  background:#0f172a; border:1px solid #1e293b;
+  border-radius:14px; padding:28px 28px 24px;
+  box-shadow:0 24px 64px rgba(0,0,0,.6);
+}
+.gen-panel-title {
+  font-size:1rem; font-weight:700; color:#e2e8f0; margin:0 0 6px;
+}
+.gen-panel-subtitle {
+  font-size:.8rem; color:#64748b; margin:0 0 22px;
+}
+.gen-spinner {
+  width:36px; height:36px; border:3px solid #1e293b;
+  border-top-color:#3b82f6; border-radius:50%;
+  animation:gen-spin .8s linear infinite; margin:0 auto 20px;
+}
+@keyframes gen-spin { to { transform:rotate(360deg); } }
+.gen-steps { display:flex; flex-direction:column; gap:10px; margin-bottom:20px; }
+.gen-step {
+  display:flex; align-items:center; gap:12px;
+  padding:9px 12px; border-radius:8px;
+  font-size:.83rem; color:#64748b;
+  background:rgba(255,255,255,.03);
+  transition:all .3s ease;
+}
+.gen-step.active {
+  color:#e2e8f0; background:rgba(59,130,246,.1);
+  border-left:3px solid #3b82f6;
+}
+.gen-step.done {
+  color:#4ade80; background:rgba(34,197,94,.06);
+  border-left:3px solid #22c55e;
+}
+.gen-step.error {
+  color:#f87171; background:rgba(239,68,68,.08);
+  border-left:3px solid #ef4444;
+}
+.gen-step-icon { width:18px; text-align:center; font-size:1rem; flex-shrink:0; }
+.gen-pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:#3b82f6; animation:gen-pulse .9s ease-in-out infinite; }
+@keyframes gen-pulse { 0%,100%{opacity:.3;transform:scale(.8)} 50%{opacity:1;transform:scale(1.2)} }
+.gen-track { height:3px; background:#1e293b; border-radius:2px; overflow:hidden; margin-bottom:16px; }
+.gen-fill  { height:3px; background:linear-gradient(90deg,#3b82f6,#8b5cf6); border-radius:2px; transition:width .4s ease; }
+.gen-footer { font-size:.75rem; color:#475569; text-align:center; }
 </style>
 
 <div class="dc-page">
+
+<!-- Generation progress overlay -->
+<div id="gen-overlay">
+  <div class="gen-panel">
+    <div class="gen-spinner"></div>
+    <div class="gen-panel-title" id="gen-title">Generating…</div>
+    <div class="gen-panel-subtitle" id="gen-subtitle">This usually takes 10–30 seconds</div>
+    <div class="gen-track"><div class="gen-fill" id="gen-fill" style="width:0%"></div></div>
+    <div class="gen-steps" id="gen-steps"></div>
+    <div class="gen-footer" id="gen-footer">AI is working — please wait</div>
+  </div>
+</div>
 
 <!-- Workflow progress bar -->
 <div class="wf-bar">
@@ -383,7 +447,10 @@
       {% else %}
       <p style="font-size:.82rem;color:#555;margin:0 0 10px;">No AI architecture generated yet.</p>
       {% endif %}
-      <form method="post" action="{% url 'engineering:generate_product_architectures' project.pk %}">
+      <form method="post" action="{% url 'engineering:generate_product_architectures' project.pk %}"
+            data-gen-title="Detecting Architecture"
+            data-gen-subtitle="AI is analysing your product idea and components"
+            data-gen-steps="Reading product idea & components|Detecting product category|Generating architecture options|Scoring ergonomic targets|Saving results">
         {% csrf_token %}
         <button type="submit" class="btn btn-outline btn-sm">
           {% if arch and arch.architecture_options %}↻ Re-generate AI Architecture{% else %}Generate AI Architecture{% endif %}
@@ -433,13 +500,19 @@
   {% endif %}
 
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-    <form method="post" action="{% url 'engineering:generate_internal_layout' project.pk %}">
+    <form method="post" action="{% url 'engineering:generate_internal_layout' project.pk %}"
+          data-gen-title="Generating Component Layout"
+          data-gen-subtitle="Calculating positions for all your hardware components"
+          data-gen-steps="Loading component dimensions|Applying architecture constraints|Calculating component positions|Optimising space utilisation|Computing enclosure envelope|Saving layout plan">
       {% csrf_token %}
       <button type="submit" class="btn btn-outline btn-sm" {% if not arch or not arch.has_selection %}disabled{% endif %}>
         {% if layout %}↻ Regenerate Layout{% else %}Generate Component Layout (Step 2){% endif %}
       </button>
     </form>
-    <form method="post" action="{% url 'engineering:generate_design_concepts' project.pk %}">
+    <form method="post" action="{% url 'engineering:generate_design_concepts' project.pk %}"
+          data-gen-title="Generating Design Concepts"
+          data-gen-subtitle="AI is creating 3 physically-grounded product form factors"
+          data-gen-steps="Running component layout|Building architecture brief|Sending to AI model|Generating concept 1 — form & dimensions|Generating concept 2 — ergonomics|Generating concept 3 — manufacturing|Parsing concept geometry|Saving concepts to database">
       {% csrf_token %}
       <button type="submit" class="btn btn-primary btn-sm" {% if not arch or not arch.has_selection %}disabled{% endif %}>
         {% if has_concepts %}↻ Regenerate Concepts{% else %}Generate Concepts (Steps 2+3){% endif %}
@@ -654,7 +727,10 @@
         {% else %}
         <span style="color:#22c55e;font-size:.82rem;font-weight:600;">✓ Selected</span>
         {% endif %}
-        <form method="post" action="{% url 'engineering:generate_concept_renders' project.pk c.pk %}">
+        <form method="post" action="{% url 'engineering:generate_concept_renders' project.pk c.pk %}"
+              data-gen-title="Generating Product Renders"
+              data-gen-subtitle="Creating 4 views for {{ c.name }}"
+              data-gen-steps="Preparing concept geometry|Rendering front view|Rendering side view|Rendering isometric view|Rendering internal layout|Saving renders to database">
           {% csrf_token %}
           <button type="submit" class="btn btn-outline btn-sm">
             {% if c.has_renders %}↻ Re-render{% else %}Generate renders{% endif %}
@@ -703,6 +779,115 @@
     (data.button_placement||[]).forEach(btn=>{if(!btn.x_pct)return;const r=Math.max((btn.diameter_mm||10)*scale/2,5),bx=PAD+btn.x_pct*W*scale,by=PAD+btn.y_pct*H*scale,col=BTN_COLORS[bi++%BTN_COLORS.length];el('circle',{cx:bx,cy:by,r:r+1,fill:'rgba(0,0,0,.4)'},svg);el('circle',{cx:bx,cy:by,r:r,fill:col},svg);el('circle',{cx:bx-r*.28,cy:by-r*.28,r:r*.38,fill:'#fff',opacity:.3},svg);const lbl=(btn.name||'').substring(0,9);if(lbl&&r>=6){const t=el('text',{x:bx,y:by+r+9,'text-anchor':'middle','font-size':'7.5',fill:'#cbd5e1','font-family':'system-ui,sans-serif'},svg);t.textContent=lbl;}});
   }
   document.querySelectorAll('.face-svg[data-pk]').forEach(svg=>{const data=byPk[parseInt(svg.dataset.pk)];if(data)draw(svg,data);});
+})();
+</script>
+
+<script>
+/* ── Live Generation Progress ─────────────────────────────────────────────
+   Intercepts any form with data-gen-title / data-gen-steps and shows an
+   animated progress panel while the POST runs in the background.
+   On completion (redirect or page load), the page reloads automatically.
+──────────────────────────────────────────────────────────────────────────── */
+(function () {
+  const overlay  = document.getElementById('gen-overlay');
+  const titleEl  = document.getElementById('gen-title');
+  const subtitleEl = document.getElementById('gen-subtitle');
+  const stepsEl  = document.getElementById('gen-steps');
+  const fillEl   = document.getElementById('gen-fill');
+  const footerEl = document.getElementById('gen-footer');
+
+  let stepTimer = null;
+
+  function showProgress(title, subtitle, steps) {
+    titleEl.textContent   = title;
+    subtitleEl.textContent = subtitle;
+    stepsEl.innerHTML = '';
+    fillEl.style.width = '0%';
+    footerEl.textContent = 'AI is working — please wait';
+
+    steps.forEach((text, i) => {
+      const div = document.createElement('div');
+      div.className = 'gen-step';
+      div.id = 'gs-' + i;
+      div.innerHTML = `<span class="gen-step-icon">○</span><span>${text}</span>`;
+      stepsEl.appendChild(div);
+    });
+
+    overlay.classList.add('active');
+
+    // Animate through steps using realistic timing
+    const totalMs = Math.max(steps.length * 6000, 12000);
+    const interval = totalMs / steps.length;
+    let current = 0;
+
+    function advance() {
+      if (current >= steps.length) return;
+      const prev = current > 0 ? document.getElementById('gs-' + (current - 1)) : null;
+      if (prev) {
+        prev.className = 'gen-step done';
+        prev.querySelector('.gen-step-icon').innerHTML = '✓';
+      }
+      const cur = document.getElementById('gs-' + current);
+      if (cur) {
+        cur.className = 'gen-step active';
+        cur.querySelector('.gen-step-icon').innerHTML = '<span class="gen-pulse"></span>';
+      }
+      fillEl.style.width = Math.round(((current + 1) / steps.length) * 85) + '%';
+      current++;
+      if (current < steps.length) {
+        stepTimer = setTimeout(advance, interval);
+      }
+    }
+
+    advance();
+  }
+
+  function hideProgress(success) {
+    clearTimeout(stepTimer);
+    if (success) {
+      // Mark all done
+      document.querySelectorAll('.gen-step').forEach(s => {
+        s.className = 'gen-step done';
+        s.querySelector('.gen-step-icon').innerHTML = '✓';
+      });
+      fillEl.style.width = '100%';
+      footerEl.textContent = 'Done — reloading…';
+    }
+    setTimeout(() => {
+      overlay.classList.remove('active');
+    }, success ? 800 : 400);
+  }
+
+  function interceptForm(form) {
+    const title    = form.dataset.genTitle;
+    const subtitle = form.dataset.genSubtitle || 'This usually takes 10–30 seconds';
+    const steps    = (form.dataset.genSteps || 'Working…').split('|');
+    if (!title) return;
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      showProgress(title, subtitle, steps);
+
+      const data = new FormData(form);
+      fetch(form.action, {
+        method: 'POST',
+        body: data,
+        credentials: 'same-origin',
+        redirect: 'follow',
+      })
+      .then(resp => {
+        hideProgress(true);
+        setTimeout(() => window.location.reload(), 600);
+      })
+      .catch(err => {
+        clearTimeout(stepTimer);
+        footerEl.textContent = 'Request failed — reloading…';
+        setTimeout(() => window.location.reload(), 1500);
+      });
+    });
+  }
+
+  document.querySelectorAll('form[data-gen-title]').forEach(interceptForm);
 })();
 </script>
 {% endblock %}
