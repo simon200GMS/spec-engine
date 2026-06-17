@@ -304,11 +304,10 @@
 
   <div class="tpl-gallery">
     {% for tpl in arch_templates %}
-    {% with is_selected=arch.template_key == tpl.key is_suggested=tpl.key in suggested_template_keys %}
-    <div class="tpl-card {% if is_selected %}selected{% elif is_suggested %}suggested{% endif %}">
-      {% if is_selected %}
+    <div class="tpl-card {% if tpl.is_selected %}selected{% elif tpl.is_suggested %}suggested{% endif %}">
+      {% if tpl.is_selected %}
         <span class="tpl-badge tpl-badge-selected">✓ Active</span>
-      {% elif is_suggested %}
+      {% elif tpl.is_suggested %}
         <span class="tpl-badge tpl-badge-suggested">✦ Suggested</span>
       {% endif %}
 
@@ -334,13 +333,12 @@
 
         <form method="post" action="{% url 'engineering:apply_architecture_template' project.pk tpl.key %}">
           {% csrf_token %}
-          <button type="submit" class="btn {% if is_selected %}btn-success{% elif is_suggested %}btn-violet{% else %}btn-outline{% endif %} btn-sm tpl-select-btn">
-            {% if is_selected %}✓ Applied{% else %}Apply Template{% endif %}
+          <button type="submit" class="btn {% if tpl.is_selected %}btn-success{% elif tpl.is_suggested %}btn-violet{% else %}btn-outline{% endif %} btn-sm tpl-select-btn">
+            {% if tpl.is_selected %}✓ Applied{% else %}Apply Template{% endif %}
           </button>
         </form>
       </div>
     </div>
-    {% endwith %}
     {% endfor %}
   </div>
 

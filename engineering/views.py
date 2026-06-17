@@ -690,6 +690,11 @@ def design_concepts(request, pk):
     all_tpls = tlib.all_templates()
     suggested_tpls = tlib.detect_matching_templates(str(project.idea or ""))
     suggested_keys = {t.key for t in suggested_tpls}
+    active_tpl_key = arch.template_key if arch else ""
+    # Annotate each template with is_selected / is_suggested for the Django template
+    for tpl in all_tpls:
+        tpl.is_selected = (tpl.key == active_tpl_key)
+        tpl.is_suggested = (tpl.key in suggested_keys)
 
     ctx.update({
         "concepts": concepts,
