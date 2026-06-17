@@ -571,6 +571,7 @@ def design_concepts(request, pk):
     import json
     from . import layout as layout_service
     project, ctx = _project_ctx(request, pk, "design")
+    from . import scoring as scoring_service
     concepts = list(
         project.design_concepts.prefetch_related("renders").order_by("-created_at")
     )
@@ -580,6 +581,19 @@ def design_concepts(request, pk):
     impact_events = list(
         project.design_impact_events.filter(resolved=False).order_by("-created_at")[:5]
     )
+    # Attach confidence score directly to each concept object
+    for c in concepts:
+        try:
+            c.score = scoring_service.compute_confidence_score(c, layout)
+        except Exception:
+            c.score = None
+    # Packaging analysis (project-level)
+    packaging = None
+    if layout:
+        try:
+            packaging = scoring_service.compute_packaging_analysis(project, layout)
+        except Exception:
+            packaging = None
     concepts_json = json.dumps([{
         "pk": c.pk,
         "outer_width_mm": c.outer_width_mm,
@@ -598,6 +612,7 @@ def design_concepts(request, pk):
         "layout": layout,
         "layout_stale": layout_stale,
         "impact_events": impact_events,
+        "packaging": packaging,
     })
     return render(request, "engineering/design_concepts.html", ctx)
 
@@ -670,7 +685,8 @@ def generate_concept_renders(request, pk, concept_id):
     try:
         concept = project.design_concepts.get(pk=concept_id)
         layout = layout_service.get_current(project)
-        renders = render_service.generate_renders(concept, layout)
+        product_idea = getattr(project, "idea", "") or ""
+        renders = render_service.generate_renders(concept, layout, product_idea=product_idea)
         messages.success(request, f'Generated {len(renders)} renders for "{concept.name}".')
     except Exception as exc:
         logger.exception("Render generation failed for concept %s", concept_id)

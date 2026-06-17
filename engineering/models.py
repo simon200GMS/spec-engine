@@ -649,10 +649,12 @@ class ProductRender(models.Model):
     VIEW_FRONT = "front"
     VIEW_SIDE = "side"
     VIEW_ISOMETRIC = "isometric"
+    VIEW_INTERNAL = "internal"
     VIEW_CHOICES = [
         (VIEW_FRONT, "Front"),
         (VIEW_SIDE, "Side"),
         (VIEW_ISOMETRIC, "Isometric"),
+        (VIEW_INTERNAL, "Internal Layout"),
     ]
 
     concept = models.ForeignKey(
