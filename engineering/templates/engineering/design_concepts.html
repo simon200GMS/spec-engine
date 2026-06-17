@@ -329,10 +329,10 @@
       <tbody>
         {% for btn in c.button_placement %}
         <tr>
-          <td>{{ btn.name|default:btn.label|default:"Button" }}</td>
+          <td>{{ btn.name|default:"Button" }}</td>
           <td><span class="face-chip {{ btn.face }}">{{ btn.face }}</span></td>
           <td>{{ btn.x_pct|floatformat:2 }}, {{ btn.y_pct|floatformat:2 }}</td>
-          <td>{{ btn.diameter_mm|default:btn.size_mm|default:"—" }} mm</td>
+          <td>{{ btn.diameter_mm|default:"—" }} mm</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -353,7 +353,7 @@
     {% for port in c.port_placement %}
     <p class="concept-section-body" style="margin-bottom:2px;">
       <span class="face-chip {{ port.face }}">{{ port.face }}</span>
-      {{ port.name|default:port.label|default:"Port" }}
+      {{ port.name|default:"Port" }}
       {% if port.width_mm %} — {{ port.width_mm }}×{{ port.height_mm }} mm{% endif %}
     </p>
     {% endfor %}

@@ -568,21 +568,15 @@ def generate_pcb(request, pk):
 # ---------------------------------------------------------------------------
 @role_required(*WORKSPACE)
 def design_concepts(request, pk):
-    import traceback
-    from django.http import HttpResponse
-    try:
-        project, ctx = _project_ctx(request, pk, "design")
-        concepts = list(project.design_concepts.order_by("-created_at"))
-        selected = next((c for c in concepts if c.is_selected), None)
-        ctx.update({
-            "concepts": concepts,
-            "selected": selected,
-            "has_concepts": bool(concepts),
-        })
-        return render(request, "engineering/design_concepts.html", ctx)
-    except Exception:
-        tb = traceback.format_exc()
-        return HttpResponse(f"<pre style='color:red;padding:20px'>{tb}</pre>", status=500)
+    project, ctx = _project_ctx(request, pk, "design")
+    concepts = list(project.design_concepts.order_by("-created_at"))
+    selected = next((c for c in concepts if c.is_selected), None)
+    ctx.update({
+        "concepts": concepts,
+        "selected": selected,
+        "has_concepts": bool(concepts),
+    })
+    return render(request, "engineering/design_concepts.html", ctx)
 
 
 @require_POST
