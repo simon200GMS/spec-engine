@@ -31,6 +31,9 @@
         <a href="{% url 'pipeline:notifications' %}" class="{% if vn == 'pipeline:notifications' %}active{% endif %}">
           🔔 Notifications{% if unread_notifications %}<span class="notif-dot">{{ unread_notifications }}</span>{% endif %}
         </a>
+        {% if profile.can_engineer or profile.is_owner or profile.is_admin %}
+          <a href="{% url 'voicestudio:sa_list' %}" class="{% if active_nav == 'voicestudio' %}active{% endif %}">🎙 Voice Studio</a>
+        {% endif %}
         {% if profile.is_admin %}<a href="/admin/">⚙ Admin</a>{% endif %}
         {% endwith %}
       </nav>

@@ -7,25 +7,44 @@ import zipfile
 from typing import Iterator
 
 from .models import VoiceAudio, VoicePrompt, VoiceSettings
-from .tts import TTSError, get_provider
+
+
+# ---------------------------------------------------------------------------
+# Settings helpers
+# ---------------------------------------------------------------------------
+
+def get_settings_for_product(project) -> VoiceSettings:
+    vs, _ = VoiceSettings.objects.get_or_create(project=project)
+    return vs
+
+
+def get_settings_for_vp(voice_project) -> VoiceSettings:
+    vs, _ = VoiceSettings.objects.get_or_create(voice_project=voice_project)
+    return vs
+
+
+def _settings_for_prompt(prompt: VoicePrompt) -> VoiceSettings | None:
+    if prompt.project_id:
+        return VoiceSettings.objects.filter(project=prompt.project_id).first()
+    if prompt.voice_project_id:
+        return VoiceSettings.objects.filter(voice_project=prompt.voice_project_id).first()
+    return None
 
 
 # ---------------------------------------------------------------------------
 # Excel import
 # ---------------------------------------------------------------------------
 
-def import_from_excel(project, file_obj, column_map: dict) -> tuple[int, int]:
-    """Parse an Excel file and upsert VoicePrompts for the project.
+def import_from_excel(owner, file_obj, column_map: dict, is_voice_project: bool = False) -> tuple[int, int]:
+    """Parse an Excel file and upsert VoicePrompts.
 
-    column_map keys (0-based column indices):
-      game, category, prompt_key, prompt_text, notes
-
-    Returns (created, updated).
+    owner          — Product instance or VoiceProject instance
+    is_voice_project — True when owner is a VoiceProject
     """
     try:
         import openpyxl
     except ImportError as exc:
-        raise RuntimeError("openpyxl is required for Excel import. Add it to requirements.txt.") from exc
+        raise RuntimeError("openpyxl is required for Excel import.") from exc
 
     wb = openpyxl.load_workbook(file_obj, read_only=True, data_only=True)
     ws = wb.active
@@ -35,6 +54,8 @@ def import_from_excel(project, file_obj, column_map: dict) -> tuple[int, int]:
     col_key      = column_map.get("prompt_key", 2)
     col_text     = column_map.get("prompt_text", 3)
     col_notes    = column_map.get("notes", 4)
+
+    fk_field = "voice_project" if is_voice_project else "project"
 
     created = updated = 0
     order = 0
@@ -49,8 +70,7 @@ def import_from_excel(project, file_obj, column_map: dict) -> tuple[int, int]:
         key      = str(row[col_key] or "").strip()      if len(row) > col_key      else ""
         notes    = str(row[col_notes] or "").strip()    if len(row) > col_notes    else ""
 
-        # Upsert: match by project + game + category + key (or text if key empty)
-        lookup = {"project": project, "game": game, "category": category, "prompt_key": key} if key else {"project": project, "prompt_text": text}
+        lookup = {fk_field: owner, "game": game, "category": category, "prompt_key": key} if key else {fk_field: owner, "prompt_text": text}
         defaults = {"prompt_text": text, "notes": notes, "order": order}
         if key:
             defaults["game"] = game
@@ -71,16 +91,15 @@ def import_from_excel(project, file_obj, column_map: dict) -> tuple[int, int]:
 # Voice generation
 # ---------------------------------------------------------------------------
 
-def _get_settings(project) -> VoiceSettings:
-    vs, _ = VoiceSettings.objects.get_or_create(project=project)
-    return vs
-
-
 def generate_one(prompt: VoicePrompt, user) -> VoiceAudio:
-    """Generate audio for a single VoicePrompt. Returns the VoiceAudio record."""
-    vs = _get_settings(prompt.project)
-    provider = get_provider(vs.provider)
+    from .tts import TTSError, get_provider
 
+    vs = _settings_for_prompt(prompt)
+    provider_name = vs.provider if vs else "mock"
+    stability = vs.stability if vs else 0.5
+    sim_boost = vs.similarity_boost if vs else 0.75
+
+    provider = get_provider(provider_name)
     voice_id = prompt.effective_voice_id
     voice_name = prompt.effective_voice_name
 
@@ -88,8 +107,8 @@ def generate_one(prompt: VoicePrompt, user) -> VoiceAudio:
         audio_bytes = provider.synthesize(
             text=prompt.prompt_text,
             voice_id=voice_id,
-            stability=vs.stability,
-            similarity_boost=vs.similarity_boost,
+            stability=stability,
+            similarity_boost=sim_boost,
         )
         return VoiceAudio.objects.create(
             prompt=prompt,
@@ -100,7 +119,8 @@ def generate_one(prompt: VoicePrompt, user) -> VoiceAudio:
             file_size_bytes=len(audio_bytes),
             generated_by=user,
         )
-    except TTSError as exc:
+    except Exception as exc:
+        from .tts import TTSError
         return VoiceAudio.objects.create(
             prompt=prompt,
             status=VoiceAudio.STATUS_FAILED,
@@ -111,19 +131,14 @@ def generate_one(prompt: VoicePrompt, user) -> VoiceAudio:
         )
 
 
-def generate_all(project, user, only_missing: bool = True) -> Iterator[dict]:
-    """Generate audio for all prompts, yielding progress dicts after each one.
+def generate_all(owner, user, only_missing: bool = True, is_voice_project: bool = False) -> Iterator[dict]:
+    fk_field = "voice_project" if is_voice_project else "project"
+    qs = VoicePrompt.objects.filter(**{fk_field: owner})
 
-    Yields:
-        {"done": int, "total": int, "prompt_id": int, "key": str,
-         "status": "generated"|"failed", "error": str}
-    """
-    qs = project.voice_prompts.all()
     if only_missing:
-        # Prompts with no generated audio
+        filter_kw = {"prompt__voice_project": owner} if is_voice_project else {"prompt__project": owner}
         generated_ids = VoiceAudio.objects.filter(
-            prompt__project=project,
-            status=VoiceAudio.STATUS_GENERATED,
+            **filter_kw, status=VoiceAudio.STATUS_GENERATED
         ).values_list("prompt_id", flat=True)
         qs = qs.exclude(pk__in=generated_ids)
 
@@ -146,28 +161,26 @@ def generate_all(project, user, only_missing: bool = True) -> Iterator[dict]:
 # ZIP export
 # ---------------------------------------------------------------------------
 
-def build_zip(project) -> bytes:
-    """Build a ZIP of all generated MP3s, organized by Game/Category/key.mp3"""
+def build_zip(owner, is_voice_project: bool = False) -> bytes:
+    fk_field = "voice_project" if is_voice_project else "project"
+    qs = VoicePrompt.objects.filter(**{fk_field: owner}).prefetch_related("audio_files")
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for prompt in project.voice_prompts.prefetch_related("audio_files").all():
+        for prompt in qs:
             audio = prompt.latest_audio
             if not audio or audio.status != VoiceAudio.STATUS_GENERATED:
                 continue
-
             game_dir = _safe_name(prompt.game or "General")
             cat_dir  = _safe_name(prompt.category or "Uncategorized")
             filename = _safe_name(prompt.prompt_key or f"prompt_{prompt.pk}") + ".mp3"
-            path = f"{game_dir}/{cat_dir}/{filename}"
-
-            zf.writestr(path, bytes(audio.audio_data))
+            zf.writestr(f"{game_dir}/{cat_dir}/{filename}", bytes(audio.audio_data))
 
     buf.seek(0)
     return buf.read()
 
 
 def _safe_name(s: str) -> str:
-    """Strip characters unsafe for filesystem paths."""
     import re
     s = re.sub(r'[\\/:*?"<>|]', "_", s)
     return s.strip().strip(".")[:80] or "unnamed"

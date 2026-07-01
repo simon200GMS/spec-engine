@@ -55,6 +55,46 @@ no placeholders, no "till Z" shorthands. Every line must be fully written out.""
 # Public API
 # ---------------------------------------------------------------------------
 
+def generate_script_sa(voice_project, user) -> Iterator[dict]:
+    """Standalone version — VoiceProject instead of Product."""
+    yield {"step": "Preparing context…", "done": 0, "total": 4}
+
+    idea = str(voice_project.name)
+    spec_summary = voice_project.description or idea
+
+    yield {"step": "Building game structure…", "done": 1, "total": 4}
+    game_structure = _build_game_structure_sa(voice_project)
+
+    yield {"step": "Calling AI to generate script…", "done": 2, "total": 4}
+    try:
+        provider = get_provider()
+        raw = provider.complete(
+            system=SYSTEM,
+            user=_user_prompt(idea, spec_summary, game_structure),
+            max_tokens=8000,
+        )
+    except LLMError as exc:
+        yield {"error": str(exc)}
+        return
+    except Exception as exc:
+        yield {"error": f"LLM call failed: {exc}"}
+        return
+
+    yield {"step": "Parsing and saving prompts…", "done": 3, "total": 4}
+    try:
+        prompts = _parse_prompts(raw)
+    except Exception as exc:
+        yield {"error": f"Could not parse LLM response: {exc}"}
+        return
+
+    if not prompts:
+        yield {"error": "AI returned an empty prompt list. Try again."}
+        return
+
+    created, skipped = _save_prompts_sa(voice_project, prompts, user)
+    yield {"step": "Done", "done": 4, "total": 4, "created": created, "skipped": skipped}
+
+
 def generate_script(project, user) -> Iterator[dict]:
     """Generate complete voice prompts for *project* and save them.
 
@@ -187,6 +227,50 @@ def _parse_prompts(raw: str) -> list[dict]:
             "order":       int(item["order"]),
         })
     return result
+
+
+def _build_game_structure_sa(voice_project) -> str:
+    from .models import VoicePrompt
+    existing = list(
+        voice_project.prompts.order_by("order", "game", "category", "prompt_key")
+        .values("game", "category", "prompt_key", "prompt_text")[:200]
+    )
+    if existing:
+        lines = []
+        current_game = None
+        for p in existing:
+            if p["game"] != current_game:
+                current_game = p["game"]
+                lines.append(f"\nGame: {current_game}")
+            lines.append(f"  [{p['category']}] {p['prompt_key']}: {p['prompt_text']}")
+        return "\n".join(lines)
+    desc = voice_project.description or ""
+    return desc or _build_game_structure(None)
+
+
+def _save_prompts_sa(voice_project, prompts: list[dict], user) -> tuple[int, int]:
+    from .models import VoicePrompt
+    created = skipped = 0
+    existing_keys = set(voice_project.prompts.values_list("prompt_key", flat=True))
+    to_create = []
+    for p in prompts:
+        key = p["prompt_key"]
+        if key in existing_keys:
+            skipped += 1
+            continue
+        existing_keys.add(key)
+        to_create.append(VoicePrompt(
+            voice_project=voice_project,
+            game=p["game"],
+            category=p["category"],
+            prompt_key=key,
+            prompt_text=p["prompt_text"],
+            order=p["order"],
+        ))
+    if to_create:
+        VoicePrompt.objects.bulk_create(to_create, batch_size=200)
+        created = len(to_create)
+    return created, skipped
 
 
 def _save_prompts(project, prompts: list[dict], user) -> tuple[int, int]:

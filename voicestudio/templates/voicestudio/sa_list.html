@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Voice Studio{% endblock %}
+
+{% block content %}
+<style>
+.sa-page { max-width:900px; }
+.sa-header { display:flex; align-items:center; gap:14px; margin-bottom:28px; flex-wrap:wrap; }
+.sa-header h1 { margin:0; font-size:1.4rem; font-weight:800; flex:1; }
+
+.sa-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:16px; margin-bottom:32px; }
+.sa-card { background:var(--surface,#1e1e2e); border:1px solid var(--border,#333); border-radius:10px; padding:20px; display:flex; flex-direction:column; gap:10px; }
+.sa-card-name { font-size:1rem; font-weight:700; color:#e2e8f0; }
+.sa-card-desc { font-size:.8rem; color:#64748b; flex:1; }
+.sa-card-meta { font-size:.72rem; color:#475569; }
+.sa-card-actions { display:flex; gap:8px; margin-top:4px; }
+
+.new-card { background:transparent; border:1px dashed #334155; cursor:pointer; }
+.new-card:hover { border-color:#3b82f6; background:rgba(59,130,246,.05); }
+.new-card-inner { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:20px; text-align:center; }
+.new-card-icon { font-size:2rem; opacity:.5; }
+.new-card-label { font-size:.85rem; color:#64748b; }
+
+.new-form { display:flex; flex-direction:column; gap:10px; width:100%; }
+.new-form input, .new-form textarea { background:#0f172a; border:1px solid #334155; border-radius:6px; padding:8px 12px; color:#e2e8f0; font-size:.85rem; width:100%; box-sizing:border-box; }
+.new-form textarea { resize:vertical; min-height:60px; }
+.new-form-footer { display:flex; gap:8px; }
+
+.btn { padding:7px 14px; border-radius:6px; font-size:.82rem; font-weight:600; cursor:pointer; border:none; display:inline-flex; align-items:center; gap:5px; text-decoration:none; }
+.btn-primary { background:#3b82f6; color:#fff; }
+.btn-primary:hover { background:#2563eb; }
+.btn-outline { background:transparent; color:#cbd5e1; border:1px solid #334155; }
+.btn-outline:hover { background:rgba(255,255,255,.05); }
+.btn-danger { background:transparent; color:#f87171; border:1px solid rgba(239,68,68,.3); font-size:.75rem; padding:4px 10px; }
+.btn-danger:hover { background:rgba(239,68,68,.1); }
+.btn-sm { padding:5px 12px; font-size:.78rem; }
+
+.vs-msg { padding:10px 16px; border-radius:8px; margin-bottom:16px; font-size:.88rem; }
+.vs-msg-ok  { background:#14532d; color:#86efac; }
+.vs-msg-err { background:#7f1d1d; color:#fca5a5; }
+
+.empty { text-align:center; padding:60px 24px; color:#475569; }
+.empty p { font-size:.9rem; }
+</style>
+
+<div class="sa-page">
+
+{% if messages %}
+  {% for m in messages %}
+  <div class="vs-msg {% if 'failed' in m.message or 'error' in m.message %}vs-msg-err{% else %}vs-msg-ok{% endif %}">{{ m.message }}</div>
+  {% endfor %}
+{% endif %}
+
+<div class="sa-header">
+  <h1>🎙 Voice Studio</h1>
+  <span style="font-size:.8rem;color:#64748b;">Standalone voice projects — no product required</span>
+</div>
+
+<div class="sa-grid">
+  {% for vp in vs_projects %}
+  <div class="sa-card">
+    <div class="sa-card-name">{{ vp.name }}</div>
+    {% if vp.description %}<div class="sa-card-desc">{{ vp.description|truncatechars:100 }}</div>{% endif %}
+    <div class="sa-card-meta">Updated {{ vp.updated_at|date:"M j, Y" }}</div>
+    <div class="sa-card-actions">
+      <a href="{% url 'voicestudio:sa_studio' vpk=vp.pk %}" class="btn btn-primary btn-sm">Open Studio</a>
+      <form method="post" action="{% url 'voicestudio:sa_delete' vpk=vp.pk %}" onsubmit="return confirm('Delete {{ vp.name }}?')">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+
+  <!-- New project card -->
+  <div class="sa-card new-card" id="new-card" onclick="showNewForm()">
+    <div class="new-card-inner" id="new-placeholder">
+      <div class="new-card-icon">＋</div>
+      <div class="new-card-label">New Voice Project</div>
+    </div>
+    <form method="post" action="{% url 'voicestudio:sa_create' %}" class="new-form" id="new-form" style="display:none" onclick="event.stopPropagation()">
+      {% csrf_token %}
+      <input type="text" name="name" placeholder="Project name (e.g. Alphabet Cube)" required autofocus>
+      <textarea name="description" placeholder="What is this product? Describe the games or content structure…"></textarea>
+      <div class="new-form-footer">
+        <button type="submit" class="btn btn-primary btn-sm">Create</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="hideNewForm()">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if not vs_projects %}
+<div class="empty">
+  <p>No voice projects yet.</p>
+  <p>Click <strong>New Voice Project</strong> above to get started.</p>
+</div>
+{% endif %}
+
+</div>
+
+<script>
+function showNewForm() {
+  document.getElementById('new-placeholder').style.display = 'none';
+  document.getElementById('new-form').style.display = 'flex';
+  document.querySelector('#new-form input[name=name]').focus();
+}
+function hideNewForm() {
+  document.getElementById('new-placeholder').style.display = 'flex';
+  document.getElementById('new-form').style.display = 'none';
+}
+</script>
+{% endblock %}

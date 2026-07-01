@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ vp.name }} — Voice Studio{% endblock %}
+
+{% block content %}
+<p class="no-print"><a href="{% url 'voicestudio:sa_list' %}">&larr; Voice Studio</a></p>
+<div class="proj-head">
+  <div>
+    <h1>🎙 {{ vp.name }}</h1>
+    {% if vp.description %}<p class="meta">{{ vp.description }}</p>{% endif %}
+  </div>
+  <div style="text-align:right;">
+    <span style="font-size:.78rem;color:#64748b;">Standalone voice project</span>
+  </div>
+</div>
+
+{% include "voicestudio/_studio_body.html" %}
+{% endblock %}

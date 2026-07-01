@@ -1,8 +1,9 @@
 """Voice Studio models.
 
-VoicePrompt  — one row from the imported Excel spreadsheet.
-VoiceAudio   — generated MP3 audio stored as BinaryField (same pattern as ProductRender).
-VoiceSettings — per-project voice configuration (default voice, provider).
+VoiceProject  — standalone voice project (not tied to a Product).
+VoicePrompt   — one voice line; linked to either a Product or a VoiceProject.
+VoiceAudio    — generated MP3 stored as BinaryField.
+VoiceSettings — TTS configuration per Product or VoiceProject.
 """
 
 from __future__ import annotations
@@ -13,11 +14,42 @@ from django.db import models
 from specs.models import Product
 
 
+class VoiceProject(models.Model):
+    """A standalone voice project — no Product required."""
+
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="voice_projects"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def voice_prompts(self):
+        return self.prompts
+
+    @property
+    def title(self):
+        return self.name
+
+
 class VoiceSettings(models.Model):
-    """Per-project TTS configuration."""
+    """TTS configuration — linked to either a Product or a VoiceProject."""
 
     project = models.OneToOneField(
-        Product, on_delete=models.CASCADE, related_name="voice_settings"
+        Product, null=True, blank=True,
+        on_delete=models.CASCADE, related_name="voice_settings"
+    )
+    voice_project = models.OneToOneField(
+        VoiceProject, null=True, blank=True,
+        on_delete=models.CASCADE, related_name="settings"
     )
     provider = models.CharField(max_length=32, default="mock")
     default_voice_id = models.CharField(max_length=128, blank=True)
@@ -29,19 +61,33 @@ class VoiceSettings(models.Model):
     )
     updated_at = models.DateTimeField(auto_now=True)
 
+    PROVIDER_CHOICES = [
+        ("mock", "Mock (offline dev)"),
+        ("elevenlabs", "ElevenLabs"),
+    ]
+
     class Meta:
         verbose_name = "Voice settings"
         verbose_name_plural = "Voice settings"
 
     def __str__(self):
-        return f"Voice settings for {self.project} ({self.provider})"
+        owner = self.project or self.voice_project or "unknown"
+        return f"Voice settings for {owner} ({self.provider})"
+
+    def get_provider_display(self):
+        return dict(self.PROVIDER_CHOICES).get(self.provider, self.provider)
 
 
 class VoicePrompt(models.Model):
-    """A single voice prompt row imported from Excel."""
+    """A single voice prompt line."""
 
     project = models.ForeignKey(
-        Product, on_delete=models.CASCADE, related_name="voice_prompts"
+        Product, null=True, blank=True,
+        on_delete=models.CASCADE, related_name="voice_prompts"
+    )
+    voice_project = models.ForeignKey(
+        VoiceProject, null=True, blank=True,
+        on_delete=models.CASCADE, related_name="prompts"
     )
     game = models.CharField(max_length=200, blank=True)
     category = models.CharField(max_length=200, blank=True)
@@ -49,7 +95,6 @@ class VoicePrompt(models.Model):
     prompt_text = models.TextField()
     notes = models.TextField(blank=True)
     order = models.PositiveIntegerField(default=0)
-    # Per-prompt voice override (empty = use project default)
     voice_id_override = models.CharField(max_length=128, blank=True)
     voice_name_override = models.CharField(max_length=128, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -61,18 +106,25 @@ class VoicePrompt(models.Model):
     def __str__(self):
         return f"[{self.game}/{self.category}] {self.prompt_key}"
 
+    def _voice_settings(self):
+        if self.project_id:
+            return getattr(self.project, "voice_settings", None)
+        if self.voice_project_id:
+            return getattr(self.voice_project, "settings", None)
+        return None
+
     @property
     def effective_voice_id(self) -> str:
         if self.voice_id_override:
             return self.voice_id_override
-        vs = getattr(self.project, "voice_settings", None)
+        vs = self._voice_settings()
         return vs.default_voice_id if vs else ""
 
     @property
     def effective_voice_name(self) -> str:
         if self.voice_name_override:
             return self.voice_name_override
-        vs = getattr(self.project, "voice_settings", None)
+        vs = self._voice_settings()
         return vs.default_voice_name if vs else ""
 
     @property
