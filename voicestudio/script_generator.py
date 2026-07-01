@@ -49,16 +49,72 @@ TTS writing rules — these shape how the voice sounds:
 - Age target: 3 to 7 years old. Keep vocabulary simple, tone warm and encouraging."""
 
 
+SPELLING_WORDS = """A=Ant, B=Ball, C=Cat, D=Dog, E=Egg, F=Fish, G=Goat, H=Hat, I=Igloo, J=Jam,
+K=Kite, L=Lion, M=Map, N=Net, O=Owl, P=Pig, Q=Queen, R=Rat, S=Sun, T=Top,
+U=Up, V=Van, W=Web, X=Box, Y=Yak, Z=Zip"""
+
+ALPHABET_CUBE_STRUCTURE = """
+This is an Alphabet Cube educational toy for ages 3-7 with 8 games:
+
+GAME 1 — PHONICS ALPHABET
+- Welcome line
+- Number sounds: 0 through 9 (ten prompts)
+- Letter sounds: A through Z (26 prompts) — e.g. "A says... aah", "B says... buh"
+
+GAME 2 — PHONICS WORD
+- Welcome line
+- A through Z word association (26 prompts) — e.g. "A is for Apple! A, A, Apple!"
+
+GAME 3 — STARTING LETTER GAME
+- Welcome line
+- 52 questions (2 per letter, A-Z) — e.g. "Can you find which letter PANDA starts with? P... P... Panda!"
+- 4 CORRECT responses (varied celebration lines)
+- 3 WRONG responses (gentle encouragement)
+
+GAME 4 — FIND THE LETTER GAME
+- Welcome line
+- 26 questions (one per letter) — e.g. "Can you find the letter J? J, J, J!"
+- 4 CORRECT responses
+- 3 WRONG responses
+
+GAME 5 — SPELLING GAME
+- Welcome line
+- 26 spelling questions using these words: """ + SPELLING_WORDS + """
+  Each question: "Can you spell [WORD]? [letter]-[letter]-[letter]. Can you spell [WORD]?"
+- 3 CORRECT responses
+- 5 WRONG responses including one that spells the word out: "Let's spell it together..."
+
+GAME 6 — THREE ENGLISH SONGS (lyrics for each)
+- ABC Song
+- Phonics Song
+- Spelling Song
+
+GAME 7 — MEMORY GAME
+- Welcome line
+- Number prompts 0-9
+
+GAME 8 — MATCH CALCULATION
+- Welcome line
+- Number prompts 0-9
+- Plus, Minus, Equals prompts
+- Correct answer response
+"""
+
+
 def _user_prompt(product_idea: str, product_spec: str, game_structure: str) -> str:
+    # If we have existing prompts as structure, use those; otherwise use the full spec
+    structure = game_structure if len(game_structure) > 300 else ALPHABET_CUBE_STRUCTURE
+
     return f"""Product: {product_idea}
 
-Spec summary: {product_spec}
+Game structure to implement:
+{structure}
 
-Game structure from supplier (fill in all the missing content):
-{game_structure}
-
-Generate the COMPLETE voice prompt list. Include every single line that needs to be recorded —
-no placeholders, no "till Z" shorthands. Every line must be fully written out."""
+Generate the COMPLETE voice prompt list for ALL 8 games. Rules:
+- Every single line must be fully written out — NO "till Z", NO "total 26", NO placeholders
+- Write out all 26 letters, all 10 numbers, all 26 spelling words individually
+- Apply TTS writing rules: excitement for correct answers, slow/clear for letter sounds
+- prompt_key must be unique across the whole project"""
 
 
 # ---------------------------------------------------------------------------
