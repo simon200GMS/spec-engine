@@ -28,6 +28,9 @@ class ElevenLabsProvider(TTSProvider):
         similarity_boost = float(kwargs.get("similarity_boost", 0.75))
         style = float(kwargs.get("style", 0.5))
 
+        # Hyphens cause ElevenLabs to say "dash" or produce artifacts — replace with space
+        text = text.replace("-", " ")
+
         url = f"{_BASE}/text-to-speech/{voice_id}"
         payload = {
             "text": text,

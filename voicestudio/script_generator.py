@@ -50,6 +50,7 @@ TTS writing rules — these shape how the voice sounds:
 - PACING: Break long sentences with commas. "Ready? Here we GO!" reads with a natural pause between the two thoughts.
 - NUMBERS & LETTERS: Write numbers as words when spoken — "three" not "3". Spell letter sounds phonetically where needed — "The letter B says... buh."
 - NO special characters except: . , ! ? ... — these all guide TTS rhythm naturally.
+- NEVER use hyphens. Write "X ray" not "X-ray", "well done" not "well-done". Hyphens cause TTS to say "dash".
 - Age target: 3 to 7 years old. Keep vocabulary simple, tone warm and encouraging."""
 
 
