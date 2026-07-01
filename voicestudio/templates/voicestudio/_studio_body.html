@@ -552,10 +552,20 @@ function startGenerateScript() {
       if (!statusUrl) { label.textContent = 'Generation started — reload in ~60s.'; return; }
       label.textContent = 'AI generating script… (this takes 60–90 seconds)';
       fill.style.width = '30%';
-      let dots = 0;
+      let dots = 0, elapsed = 0;
+      const MAX_WAIT = 300; // 5 minutes
       const pollTimer = setInterval(() => {
         dots = (dots + 1) % 4;
-        label.textContent = 'AI generating script' + '.'.repeat(dots + 1);
+        elapsed += 3;
+        const mins = Math.floor(elapsed / 60), secs = elapsed % 60;
+        const timeStr = mins > 0 ? mins + 'm ' + secs + 's' : secs + 's';
+        label.textContent = 'AI generating script' + '.'.repeat(dots + 1) + '  (' + timeStr + ')';
+        if (elapsed >= MAX_WAIT) {
+          clearInterval(pollTimer);
+          label.textContent = '✗ Timed out after 5 minutes. Check Railway logs.';
+          btn.disabled = false;
+          return;
+        }
         fetch(statusUrl)
           .then(r => r.json())
           .then(data => {
