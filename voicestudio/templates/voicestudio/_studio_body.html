@@ -247,7 +247,7 @@ input[type=range] { accent-color:#3b82f6; width:100%; }
             <input type="hidden" name="voice_name" id="voice-name-hidden" value="{{ vs.default_voice_name }}">
           </div>
           <div class="field-group">
-            <label>Stability <span id="stab-val">{{ vs.stability }}</span></label>
+            <label>Stability <span id="stab-val">{{ vs.stability }}</span> <span style="font-size:.7rem;color:#64748b;">— lower = more expressive (0.3 recommended for kids)</span></label>
             <input type="range" name="stability" min="0" max="1" step="0.05" value="{{ vs.stability }}"
                    oninput="document.getElementById('stab-val').textContent=this.value">
           </div>
@@ -255,6 +255,11 @@ input[type=range] { accent-color:#3b82f6; width:100%; }
             <label>Similarity Boost <span id="sim-val">{{ vs.similarity_boost }}</span></label>
             <input type="range" name="similarity_boost" min="0" max="1" step="0.05" value="{{ vs.similarity_boost }}"
                    oninput="document.getElementById('sim-val').textContent=this.value">
+          </div>
+          <div class="field-group">
+            <label>Style Exaggeration <span id="style-val">{{ vs.style|default:"0.5" }}</span> <span style="font-size:.7rem;color:#64748b;">— higher = more dramatic &amp; excited (0.5–0.8 for kids)</span></label>
+            <input type="range" name="style" min="0" max="1" step="0.05" value="{{ vs.style|default:'0.5' }}"
+                   oninput="document.getElementById('style-val').textContent=this.value">
           </div>
         </div>
         <div style="margin-top:14px;display:flex;gap:8px;">

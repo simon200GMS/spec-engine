@@ -96,8 +96,9 @@ def generate_one(prompt: VoicePrompt, user) -> VoiceAudio:
 
     vs = _settings_for_prompt(prompt)
     provider_name = vs.provider if vs else "mock"
-    stability = vs.stability if vs else 0.5
+    stability = vs.stability if vs else 0.3
     sim_boost = vs.similarity_boost if vs else 0.75
+    style = getattr(vs, "style", 0.5) if vs else 0.5
     api_key = vs.api_key if vs else ""
 
     provider = get_provider(provider_name, api_key=api_key)
@@ -110,6 +111,7 @@ def generate_one(prompt: VoicePrompt, user) -> VoiceAudio:
             voice_id=voice_id,
             stability=stability,
             similarity_boost=sim_boost,
+            style=style,
         )
         return VoiceAudio.objects.create(
             prompt=prompt,

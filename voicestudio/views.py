@@ -574,8 +574,9 @@ def _apply_settings_post(vs: VoiceSettings, post):
     vs.default_voice_id   = post.get("voice_id", "")
     vs.default_voice_name = post.get("voice_name", "")
     try:
-        vs.stability        = float(post.get("stability", 0.5))
+        vs.stability        = float(post.get("stability", 0.3))
         vs.similarity_boost = float(post.get("similarity_boost", 0.75))
+        vs.style            = float(post.get("style", 0.5))
     except (TypeError, ValueError):
         pass
     vs.save()

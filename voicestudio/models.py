@@ -56,8 +56,9 @@ class VoiceSettings(models.Model):
     api_key = models.CharField(max_length=256, blank=True)
     default_voice_id = models.CharField(max_length=128, blank=True)
     default_voice_name = models.CharField(max_length=128, blank=True)
-    stability = models.FloatField(default=0.5)
+    stability = models.FloatField(default=0.3)
     similarity_boost = models.FloatField(default=0.75)
+    style = models.FloatField(default=0.5)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
     )

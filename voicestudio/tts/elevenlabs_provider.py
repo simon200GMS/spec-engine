@@ -24,8 +24,9 @@ class ElevenLabsProvider(TTSProvider):
         if not text or not text.strip():
             raise TTSError("Prompt text is empty.")
 
-        stability = float(kwargs.get("stability", 0.5))
+        stability = float(kwargs.get("stability", 0.3))
         similarity_boost = float(kwargs.get("similarity_boost", 0.75))
+        style = float(kwargs.get("style", 0.5))
 
         url = f"{_BASE}/text-to-speech/{voice_id}"
         payload = {
@@ -34,6 +35,8 @@ class ElevenLabsProvider(TTSProvider):
             "voice_settings": {
                 "stability": stability,
                 "similarity_boost": similarity_boost,
+                "style": style,
+                "use_speaker_boost": True,
             },
         }
         headers = {**self._headers, "Content-Type": "application/json", "Accept": "audio/mpeg"}
