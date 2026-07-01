@@ -35,15 +35,19 @@ Each object must have exactly these keys:
   order       - integer, ascending within each game (start from 1 per game)
 
 TTS writing rules — these shape how the voice sounds:
-- EXCITEMENT & ENERGY: Use exclamation marks for celebratory lines. "Amazing job!" reads more energetically than "Good job."
-  Use for: correct answers, encouragement, celebrations, game intros.
+- EXCITEMENT & ENERGY: Use exclamation marks AND ALL CAPS on the key action word for high-energy lines.
+  "Let's GO!" hits harder than "Let's go!" — the ALL CAPS word gets a spoken stress boost.
+  "AMAZING job!" is more exciting than "Amazing job!"
+  Every game intro, correct-answer, and call-to-action line MUST have at least one ALL CAPS word.
+  Examples: "Memory Game! Let's GO!", "YES! That's RIGHT!", "FANTASTIC! You got it!", "Are you READY? Here we GO!"
+  Use for: game intros, correct answers, encouragement, celebrations, call-to-action phrases ("Let's go!", "Here we go!").
 - SLOW & CLEAR: Use commas and ellipses to create natural pauses for instructions and letter sounds.
   "The letter... A." reads slower than "The letter A."
   Use for: letter sounds, spelling out words, instructions, "find the letter" prompts.
 - EMPHASIS: Write a word in ALL CAPS to stress it. "That is CORRECT!" hits harder on the key word.
-  Use sparingly for maximum effect.
+  Never write a flat "Let's go." — always "Let's GO!" or "LET'S GO!"
 - WARMTH: Write conversationally, as if a friendly teacher is speaking. Contractions help — "Let's find it!" not "Let us find it."
-- PACING: Break long sentences with commas. "Ready? Here we go!" reads with a natural pause between the two thoughts.
+- PACING: Break long sentences with commas. "Ready? Here we GO!" reads with a natural pause between the two thoughts.
 - NUMBERS & LETTERS: Write numbers as words when spoken — "three" not "3". Spell letter sounds phonetically where needed — "The letter B says... buh."
 - NO special characters except: . , ! ? ... — these all guide TTS rhythm naturally.
 - Age target: 3 to 7 years old. Keep vocabulary simple, tone warm and encouraging."""
