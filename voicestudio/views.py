@@ -526,7 +526,7 @@ def _list_voices_response(request, vs: VoiceSettings):
         voices = [{"voice_id": v.voice_id, "name": v.name, "description": v.description} for v in provider.list_voices()]
         return JsonResponse({"voices": voices})
     except TTSError as exc:
-        return JsonResponse({"error": str(exc), "provider": provider_name, "has_key": bool(api_key)}, status=400)
+        return JsonResponse({"error": str(exc), "provider": provider_name, "has_key": bool(api_key), "key_len": len(api_key), "key_prefix": api_key[:6]}, status=400)
 
 
 def _apply_settings_post(vs: VoiceSettings, post):
