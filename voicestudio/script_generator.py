@@ -71,7 +71,7 @@ def generate_script_sa(voice_project, user) -> Iterator[dict]:
         raw = provider.complete(
             system=SYSTEM,
             user=_user_prompt(idea, spec_summary, game_structure),
-            max_tokens=8000,
+            max_tokens=16000,
         )
     except LLMError as exc:
         yield {"error": str(exc)}
@@ -119,7 +119,7 @@ def generate_script(project, user) -> Iterator[dict]:
         raw = provider.complete(
             system=SYSTEM,
             user=_user_prompt(idea, spec_summary, game_structure),
-            max_tokens=8000,
+            max_tokens=16000,
         )
     except LLMError as exc:
         yield {"error": str(exc)}
@@ -223,13 +223,33 @@ def _parse_prompts(raw: str) -> list[dict]:
                 pass
 
     if candidate is None:
-        preview = repr(raw[:300])
-        raise ValueError(f"No JSON array found in AI response. Raw (first 300 chars): {preview}")
+        # Last resort: response may be a truncated fenced block — grab from first [ to end
+        start = raw.find("[")
+        if start != -1:
+            candidate = raw[start:]
+        else:
+            preview = repr(raw[:300])
+            raise ValueError(f"No JSON array found in AI response. Raw (first 300 chars): {preview}")
 
-    data = json.loads(candidate)
-    if not isinstance(data, list):
-        raise ValueError("Expected a JSON array")
-    return _validate_prompts(data)
+    # Try strict parse first; if truncated, recover complete objects via regex
+    try:
+        data = json.loads(candidate)
+        if not isinstance(data, list):
+            raise ValueError("Expected a JSON array")
+        return _validate_prompts(data)
+    except json.JSONDecodeError:
+        # Truncated JSON — extract all complete {...} objects from the fragment
+        objects = re.findall(r'\{[^{}]*\}', candidate, re.DOTALL)
+        recovered = []
+        for obj_str in objects:
+            try:
+                recovered.append(json.loads(obj_str))
+            except json.JSONDecodeError:
+                continue
+        if not recovered:
+            preview = repr(raw[:300])
+            raise ValueError(f"Could not recover any objects from truncated response. Raw: {preview}")
+        return _validate_prompts(recovered)
 
 
 def _validate_prompts(data: list) -> list[dict]:
