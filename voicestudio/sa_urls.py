@@ -4,8 +4,6 @@ from django.urls import path
 
 from . import views
 
-app_name = "voicestudio"
-
 urlpatterns = [
     path("",                                              views.sa_list,                  name="sa_list"),
     path("new/",                                          views.sa_create,                name="sa_create"),
