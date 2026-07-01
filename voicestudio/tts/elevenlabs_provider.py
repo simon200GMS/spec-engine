@@ -16,7 +16,11 @@ class ElevenLabsProvider(TTSProvider):
         if not api_key:
             raise TTSError("ElevenLabs API key is not configured.")
         self._api_key = api_key
-        self._headers = {"xi-api-key": api_key, "Accept": "application/json"}
+        self._headers = {
+            "xi-api-key": api_key,
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "application/json",
+        }
 
     def synthesize(self, text: str, voice_id: str, **kwargs) -> bytes:
         if not voice_id:
@@ -51,7 +55,7 @@ class ElevenLabsProvider(TTSProvider):
     def list_voices(self) -> list[VoiceOption]:
         resp = requests.get(f"{_BASE}/voices", headers=self._headers, timeout=15)
         if not resp.ok:
-            raise TTSError(f"Could not fetch voices: {resp.status_code}")
+            raise TTSError(f"Could not fetch voices: {resp.status_code} — {resp.text[:200]}")
         data = resp.json()
         voices = []
         for v in data.get("voices", []):
