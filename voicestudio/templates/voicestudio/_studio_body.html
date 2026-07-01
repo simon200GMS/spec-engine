@@ -528,11 +528,42 @@ document.addEventListener('click', function(e) {
   openEdit(btn.dataset.promptId, btn.dataset.promptText, btn.dataset.voiceId, btn.dataset.voiceName);
 });
 
-document.querySelectorAll('form[data-gen-title]').forEach(form => {
-  form.addEventListener('submit', function() {
-    document.getElementById('sp-title').textContent = this.dataset.genTitle || 'Generating…';
-    document.getElementById('sp-sub').textContent = this.dataset.genSubtitle || '';
-    document.getElementById('sp-overlay').style.display = 'flex';
+document.addEventListener('submit', function(e) {
+  const form = e.target.closest('form[data-gen-title]');
+  if (!form) return;
+  e.preventDefault();
+  const btn = form.querySelector('button[type="submit"]');
+  const row = form.closest('tr');
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+
+  const csrfToken = form.querySelector('[name=csrfmiddlewaretoken]').value;
+  fetch(form.action, {
+    method: 'POST',
+    headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'fetch' },
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.ok) {
+      // Replace the generate button area with audio player in place
+      const cell = form.closest('td');
+      const fileSizeKB = data.size ? Math.round(data.size / 1024) + ' KB' : '';
+      cell.innerHTML = `
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <audio id="aud-${data.audio_id}" preload="none" src="${data.serve_url}"></audio>
+          <button class="play-btn" onclick="togglePlay(${data.audio_id})" id="play-btn-${data.audio_id}" title="Play">▶</button>
+          <span style="font-size:.7rem;color:#475569;">${fileSizeKB}</span>
+          <a href="${data.download_url}" class="btn btn-outline btn-xs" title="Download MP3">⬇</a>
+        </div>`;
+      if (row) row.classList.add('vs-row-done');
+    } else {
+      if (btn) { btn.disabled = false; btn.textContent = origLabel; btn.title = data.error || 'Failed'; }
+      alert('Generation failed: ' + (data.error || 'Unknown error'));
+    }
+  })
+  .catch(() => {
+    if (btn) { btn.disabled = false; btn.textContent = origLabel; }
+    alert('Request failed — please try again.');
   });
 });
 

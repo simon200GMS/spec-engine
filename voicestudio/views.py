@@ -188,6 +188,10 @@ def generate_single(request, pk, prompt_id):
         raise PermissionDenied
     prompt = get_object_or_404(VoicePrompt, pk=prompt_id, project=project)
     audio = services.generate_one(prompt, request.user)
+    if request.headers.get("X-Requested-With") == "fetch":
+        if audio.status == VoiceAudio.STATUS_GENERATED:
+            return JsonResponse({"ok": True, "audio_id": audio.pk, "serve_url": f"/workspace/p/{pk}/voice/audio/{audio.pk}/serve/", "download_url": f"/workspace/p/{pk}/voice/audio/{audio.pk}/download/", "size": audio.file_size_bytes})
+        return JsonResponse({"ok": False, "error": audio.error_message}, status=400)
     if audio.status == VoiceAudio.STATUS_GENERATED:
         messages.success(request, f"Generated '{prompt.prompt_key or prompt.prompt_text[:40]}'.")
     else:
@@ -390,6 +394,10 @@ def sa_generate_single(request, vpk, prompt_id):
     vp = get_object_or_404(VoiceProject, pk=vpk, created_by=request.user)
     prompt = get_object_or_404(VoicePrompt, pk=prompt_id, voice_project=vp)
     audio = services.generate_one(prompt, request.user)
+    if request.headers.get("X-Requested-With") == "fetch":
+        if audio.status == VoiceAudio.STATUS_GENERATED:
+            return JsonResponse({"ok": True, "audio_id": audio.pk, "serve_url": f"/workspace/voice/{vpk}/audio/{audio.pk}/serve/", "download_url": f"/workspace/voice/{vpk}/audio/{audio.pk}/download/", "size": audio.file_size_bytes})
+        return JsonResponse({"ok": False, "error": audio.error_message}, status=400)
     if audio.status == VoiceAudio.STATUS_GENERATED:
         messages.success(request, f"Generated '{prompt.prompt_key or prompt.prompt_text[:40]}'.")
     else:
