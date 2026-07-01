@@ -1,0 +1,644 @@
+{% extends "base.html" %}
+{% block title %}Voice Studio — {{ project.title }}{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" with active="voicestudio" %}
+
+<style>
+/* ── Page layout ── */
+.vs-page { max-width:1200px; }
+.vs-toolbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+.vs-toolbar h2 { margin:0; font-size:1.15rem; font-weight:700; flex:1; min-width:0; }
+
+/* ── Stats bar ── */
+.vs-stats { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+.vs-stat { background:var(--surface,#1e1e2e); border:1px solid var(--border,#333); border-radius:8px; padding:10px 18px; text-align:center; min-width:90px; }
+.vs-stat .sv { font-size:1.4rem; font-weight:800; line-height:1; }
+.vs-stat .sl { font-size:.72rem; color:#888; text-transform:uppercase; letter-spacing:.05em; margin-top:3px; }
+.sv-total    { color:#60a5fa; }
+.sv-gen      { color:#22c55e; }
+.sv-missing  { color:#f59e0b; }
+.sv-failed   { color:#ef4444; }
+
+/* ── Section cards ── */
+.vs-card { border:1px solid var(--border,#333); border-radius:10px; background:var(--card-bg,#1e1e2e); margin-bottom:20px; }
+.vs-card-head { padding:14px 18px; border-bottom:1px solid var(--border,#333); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.vs-card-head h3 { margin:0; font-size:.95rem; font-weight:700; flex:1; }
+.vs-card-body { padding:18px; }
+
+/* ── Import form ── */
+.import-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+.field-group { display:flex; flex-direction:column; gap:4px; }
+.field-group label { font-size:.75rem; color:#888; }
+.field-group input, .field-group select { background:#0f172a; border:1px solid #334155; border-radius:6px; padding:6px 10px; color:#e2e8f0; font-size:.85rem; }
+.col-map-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-top:12px; }
+.col-map-grid .field-group label { font-size:.7rem; }
+
+/* ── Settings form ── */
+.settings-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.voice-select { display:flex; gap:8px; align-items:center; }
+.voice-select select { flex:1; background:#0f172a; border:1px solid #334155; border-radius:6px; padding:7px 10px; color:#e2e8f0; font-size:.85rem; }
+
+/* ── Prompt table ── */
+.vs-group { margin-bottom:24px; }
+.vs-group-head { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #1e293b; margin-bottom:10px; cursor:pointer; user-select:none; }
+.vs-group-head h4 { margin:0; font-size:.88rem; color:#94a3b8; font-weight:600; flex:1; }
+.vs-group-toggle { color:#475569; font-size:.75rem; }
+.vs-category { margin-bottom:16px; }
+.vs-category-label { font-size:.72rem; color:#64748b; text-transform:uppercase; letter-spacing:.07em; margin-bottom:6px; padding-left:4px; }
+.vs-table { width:100%; border-collapse:collapse; font-size:.82rem; }
+.vs-table th { text-align:left; padding:6px 10px; color:#64748b; font-size:.72rem; font-weight:600; text-transform:uppercase; letter-spacing:.05em; border-bottom:1px solid #1e293b; }
+.vs-table td { padding:8px 10px; border-bottom:1px solid rgba(255,255,255,.04); vertical-align:middle; }
+.vs-table tr:last-child td { border-bottom:none; }
+.vs-table tr:hover td { background:rgba(255,255,255,.02); }
+
+/* Status badges */
+.vs-badge { display:inline-flex; align-items:center; gap:4px; font-size:.7rem; padding:2px 8px; border-radius:10px; font-weight:600; white-space:nowrap; }
+.vs-badge-gen     { background:rgba(34,197,94,.15);  color:#86efac; }
+.vs-badge-missing { background:rgba(245,158,11,.12); color:#fcd34d; }
+.vs-badge-failed  { background:rgba(239,68,68,.12);  color:#fca5a5; }
+
+/* Prompt text cell */
+.prompt-text { max-width:320px; color:#cbd5e1; line-height:1.4; }
+.prompt-key  { font-family:monospace; font-size:.75rem; color:#7c3aed; }
+.prompt-voice-override { font-size:.7rem; color:#475569; font-style:italic; }
+
+/* Audio player */
+.vs-player { display:flex; align-items:center; gap:6px; }
+.vs-player audio { height:28px; width:180px; }
+.play-btn { background:none; border:none; cursor:pointer; color:#3b82f6; font-size:1.1rem; padding:2px 4px; }
+.play-btn:hover { color:#60a5fa; }
+
+/* Actions per row */
+.row-actions { display:flex; gap:4px; align-items:center; flex-wrap:nowrap; }
+
+/* Edit modal */
+.edit-modal-bg { display:none; position:fixed; inset:0; z-index:9000; background:rgba(0,0,0,.7); backdrop-filter:blur(3px); align-items:center; justify-content:center; }
+.edit-modal-bg.open { display:flex; }
+.edit-modal { width:500px; max-width:94vw; background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:24px; }
+.edit-modal h4 { margin:0 0 14px; font-size:1rem; }
+.edit-modal textarea { width:100%; box-sizing:border-box; background:#1e293b; border:1px solid #334155; border-radius:6px; padding:10px; color:#e2e8f0; font-size:.85rem; line-height:1.5; min-height:90px; resize:vertical; }
+.edit-modal .modal-footer { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+
+/* Generate-all progress */
+.gen-all-progress { display:none; background:#0f172a; border:1px solid #1e293b; border-radius:8px; padding:14px 18px; margin-bottom:16px; }
+.gen-all-progress.active { display:block; }
+.gap-header { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.gap-spinner { width:18px; height:18px; border:2px solid #1e293b; border-top-color:#3b82f6; border-radius:50%; animation:gap-spin .7s linear infinite; flex-shrink:0; }
+@keyframes gap-spin { to { transform:rotate(360deg); } }
+.gap-label { font-size:.85rem; color:#94a3b8; flex:1; }
+.gap-count { font-size:.85rem; font-weight:700; color:#60a5fa; }
+.gap-track { height:5px; background:#1e293b; border-radius:3px; overflow:hidden; margin-bottom:8px; }
+.gap-fill  { height:5px; background:linear-gradient(90deg,#3b82f6,#8b5cf6); border-radius:3px; transition:width .3s ease; }
+.gap-log   { max-height:120px; overflow-y:auto; font-size:.75rem; color:#64748b; font-family:monospace; }
+.gap-log-line { padding:1px 0; }
+.gap-log-line.ok   { color:#4ade80; }
+.gap-log-line.fail { color:#f87171; }
+
+/* Buttons */
+.btn { padding:7px 14px; border-radius:6px; font-size:.82rem; font-weight:600; cursor:pointer; border:none; display:inline-flex; align-items:center; gap:5px; text-decoration:none; }
+.btn-primary { background:#3b82f6; color:#fff; }
+.btn-primary:hover { background:#2563eb; }
+.btn-success { background:#16a34a; color:#fff; }
+.btn-success:hover { background:#15803d; }
+.btn-violet  { background:#7c3aed; color:#fff; }
+.btn-violet:hover { background:#6d28d9; }
+.btn-outline { background:transparent; color:#cbd5e1; border:1px solid #334155; }
+.btn-outline:hover { background:rgba(255,255,255,.05); }
+.btn-danger  { background:transparent; color:#f87171; border:1px solid rgba(239,68,68,.3); }
+.btn-danger:hover { background:rgba(239,68,68,.1); }
+.btn-sm  { padding:4px 10px; font-size:.75rem; }
+.btn-xs  { padding:3px 7px; font-size:.7rem; }
+.btn:disabled { opacity:.4; cursor:not-allowed; }
+
+/* Slider */
+input[type=range] { accent-color:#3b82f6; width:100%; }
+
+/* Collapsible */
+.collapsible-body { overflow:hidden; transition:max-height .25s ease; }
+
+/* Empty */
+.vs-empty { text-align:center; padding:48px 24px; color:#555; }
+.vs-empty p { font-size:.88rem; margin:8px 0; }
+
+/* Messages */
+.vs-msg { padding:10px 16px; border-radius:8px; margin-bottom:16px; font-size:.88rem; }
+.vs-msg-ok  { background:#14532d; color:#86efac; }
+.vs-msg-err { background:#7f1d1d; color:#fca5a5; }
+</style>
+
+<div class="vs-page">
+
+<!-- Messages -->
+{% if messages %}
+  {% for m in messages %}
+  <div class="vs-msg {% if 'failed' in m.message or 'Failed' in m.message or 'error' in m.message or 'Error' in m.message %}vs-msg-err{% else %}vs-msg-ok{% endif %}">{{ m.message }}</div>
+  {% endfor %}
+{% endif %}
+
+<!-- Toolbar -->
+<div class="vs-toolbar">
+  <h2>🎙 Voice Studio</h2>
+  {% if total > 0 %}
+  <button class="btn btn-success btn-sm" id="btn-gen-all" onclick="startGenerateAll()">
+    ▶ Generate All Missing ({{ missing }})
+  </button>
+  <button class="btn btn-outline btn-sm" id="btn-regen-all" onclick="startGenerateAll(false)">
+    ↻ Re-generate All ({{ total }})
+  </button>
+  {% if generated > 0 %}
+  <a href="{% url 'voicestudio:download_zip' project.pk %}" class="btn btn-primary btn-sm">⬇ Download ZIP</a>
+  {% endif %}
+  {% endif %}
+</div>
+
+<!-- Stats -->
+<div class="vs-stats">
+  <div class="vs-stat"><div class="sv sv-total">{{ total }}</div><div class="sl">Total</div></div>
+  <div class="vs-stat"><div class="sv sv-gen">{{ generated }}</div><div class="sl">Generated</div></div>
+  <div class="vs-stat"><div class="sv sv-missing">{{ missing }}</div><div class="sl">Missing</div></div>
+  <div class="vs-stat"><div class="sv sv-failed">{{ failed }}</div><div class="sl">Failed</div></div>
+</div>
+
+<!-- Generate-All Progress -->
+<div class="gen-all-progress" id="gen-progress">
+  <div class="gap-header">
+    <div class="gap-spinner"></div>
+    <div class="gap-label" id="gap-label">Starting generation…</div>
+    <div class="gap-count" id="gap-count"></div>
+  </div>
+  <div class="gap-track"><div class="gap-fill" id="gap-fill" style="width:0%"></div></div>
+  <div class="gap-log" id="gap-log"></div>
+</div>
+
+<!-- ── Settings Panel ───────────────────────────────────────────────────── -->
+<div class="vs-card">
+  <div class="vs-card-head" style="cursor:pointer" onclick="toggleCard('settings-body')">
+    <h3>⚙ Voice Settings</h3>
+    {% if vs.default_voice_name %}
+    <span style="font-size:.78rem;color:#22c55e;">✓ {{ vs.default_voice_name }} ({{ vs.get_provider_display|default:vs.provider }})</span>
+    {% else %}
+    <span style="font-size:.78rem;color:#f59e0b;">No voice selected</span>
+    {% endif %}
+    <span style="color:#555;font-size:.8rem;">▾</span>
+  </div>
+  <div class="collapsible-body" id="settings-body" style="max-height:0">
+    <div class="vs-card-body">
+      <form method="post" action="{% url 'voicestudio:save_settings' project.pk %}">
+        {% csrf_token %}
+        <div class="settings-grid">
+          <div class="field-group">
+            <label>Provider</label>
+            <select name="provider" id="provider-select" onchange="reloadVoices(this.value)">
+              <option value="mock"       {% if vs.provider == 'mock' %}selected{% endif %}>Mock (offline dev)</option>
+              <option value="elevenlabs" {% if vs.provider == 'elevenlabs' %}selected{% endif %}>ElevenLabs</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Default Voice</label>
+            <div class="voice-select">
+              <select name="voice_id" id="voice-select" onchange="updateVoiceName(this)">
+                <option value="">— select a voice —</option>
+                {% for v in voices %}
+                <option value="{{ v.voice_id }}" data-name="{{ v.name }}" {% if v.voice_id == vs.default_voice_id %}selected{% endif %}>
+                  {{ v.name }}{% if v.description %} — {{ v.description|truncatechars:40 }}{% endif %}
+                </option>
+                {% endfor %}
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" onclick="reloadVoices(document.getElementById('provider-select').value)">↻</button>
+            </div>
+            <input type="hidden" name="voice_name" id="voice-name-hidden" value="{{ vs.default_voice_name }}">
+          </div>
+          <div class="field-group">
+            <label>Stability <span id="stab-val">{{ vs.stability }}</span></label>
+            <input type="range" name="stability" min="0" max="1" step="0.05" value="{{ vs.stability }}"
+                   oninput="document.getElementById('stab-val').textContent=this.value">
+          </div>
+          <div class="field-group">
+            <label>Similarity Boost <span id="sim-val">{{ vs.similarity_boost }}</span></label>
+            <input type="range" name="similarity_boost" min="0" max="1" step="0.05" value="{{ vs.similarity_boost }}"
+                   oninput="document.getElementById('sim-val').textContent=this.value">
+          </div>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:8px;">
+          <button type="submit" class="btn btn-primary btn-sm">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ── Import Panel ─────────────────────────────────────────────────────── -->
+<div class="vs-card">
+  <div class="vs-card-head" style="cursor:pointer" onclick="toggleCard('import-body')">
+    <h3>📥 Import Prompts from Excel</h3>
+    {% if total > 0 %}
+    <span style="font-size:.78rem;color:#64748b;">{{ total }} prompt{{ total|pluralize }} loaded</span>
+    {% endif %}
+    <span style="color:#555;font-size:.8rem;">▾</span>
+  </div>
+  <div class="collapsible-body" id="import-body" style="max-height:{% if total == 0 %}600px{% else %}0{% endif %}">
+    <div class="vs-card-body">
+      <p style="font-size:.82rem;color:#64748b;margin:0 0 14px;">
+        Upload an Excel file (.xlsx). Row 1 is treated as a header and skipped.
+        Map each data column to its meaning below (0 = column A, 1 = B, etc.).
+      </p>
+      <form method="post" action="{% url 'voicestudio:import_prompts' project.pk %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="field-group" style="margin-bottom:12px;">
+          <label>Excel file (.xlsx)</label>
+          <input type="file" name="excel_file" accept=".xlsx,.xls" required style="color:#e2e8f0;">
+        </div>
+        <div class="col-map-grid">
+          <div class="field-group">
+            <label>Game (col #)</label>
+            <input type="number" name="col_game" value="0" min="0" max="20">
+          </div>
+          <div class="field-group">
+            <label>Category (col #)</label>
+            <input type="number" name="col_category" value="1" min="0" max="20">
+          </div>
+          <div class="field-group">
+            <label>Key (col #)</label>
+            <input type="number" name="col_key" value="2" min="0" max="20">
+          </div>
+          <div class="field-group">
+            <label>Prompt Text (col #)</label>
+            <input type="number" name="col_text" value="3" min="0" max="20">
+          </div>
+          <div class="field-group">
+            <label>Notes (col #)</label>
+            <input type="number" name="col_notes" value="4" min="0" max="20">
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-violet btn-sm">Import / Update</button>
+          {% if total > 0 %}
+          <span style="color:#64748b;font-size:.78rem;">Importing will upsert — existing prompts with same key are updated, not duplicated.</span>
+          {% endif %}
+        </div>
+      </form>
+      {% if total > 0 %}
+      <form method="post" action="{% url 'voicestudio:clear_all_prompts' project.pk %}" style="margin-top:12px;"
+            onsubmit="return confirm('Delete all {{ total }} prompts and their audio? This cannot be undone.')">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger btn-sm">🗑 Clear All Prompts</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- ── Prompt Table ──────────────────────────────────────────────────────── -->
+{% if total == 0 %}
+<div class="vs-empty">
+  <p style="font-size:2rem;">🎙</p>
+  <p><strong>No prompts yet.</strong></p>
+  <p>Import an Excel spreadsheet above to get started.</p>
+</div>
+
+{% else %}
+
+<div class="vs-card">
+  <div class="vs-card-head">
+    <h3>Voice Prompts</h3>
+    <span style="font-size:.78rem;color:#64748b;">{{ total }} total · click a row to edit</span>
+  </div>
+  <div class="vs-card-body" style="padding:0;">
+
+    {% for game, categories in groups.items %}
+    <div class="vs-group" style="padding:16px 20px 0;">
+      <div class="vs-group-head" onclick="toggleGroup('grp-{{ forloop.counter }}')">
+        <h4>🎮 {{ game }}</h4>
+        <span class="vs-group-toggle" id="grp-arrow-{{ forloop.counter }}">▾</span>
+      </div>
+      <div id="grp-{{ forloop.counter }}">
+        {% for category, category_prompts in categories.items %}
+        <div class="vs-category">
+          <div class="vs-category-label">{{ category }} ({{ category_prompts|length }})</div>
+          <table class="vs-table">
+            <thead>
+              <tr>
+                <th style="width:180px">Key</th>
+                <th>Prompt Text</th>
+                <th style="width:90px">Voice</th>
+                <th style="width:80px">Status</th>
+                <th style="width:230px">Audio</th>
+                <th style="width:120px">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in category_prompts %}
+              <tr id="row-{{ p.pk }}">
+                <!-- Key -->
+                <td>
+                  <div class="prompt-key">{{ p.prompt_key|default:"—" }}</div>
+                  {% if p.notes %}<div style="font-size:.7rem;color:#475569;margin-top:2px;">{{ p.notes|truncatechars:50 }}</div>{% endif %}
+                </td>
+
+                <!-- Prompt text -->
+                <td>
+                  <div class="prompt-text">{{ p.prompt_text|truncatechars:80 }}</div>
+                  {% if p.voice_id_override %}
+                  <div class="prompt-voice-override">↳ {{ p.voice_name_override|default:p.voice_id_override }}</div>
+                  {% endif %}
+                </td>
+
+                <!-- Effective voice -->
+                <td style="font-size:.72rem;color:#64748b;">
+                  {{ p.effective_voice_name|default:"—" }}
+                </td>
+
+                <!-- Status -->
+                <td>
+                  {% with s=p.status %}
+                  {% if s == "generated" %}
+                    <span class="vs-badge vs-badge-gen">✓ Done</span>
+                  {% elif s == "failed" %}
+                    <span class="vs-badge vs-badge-failed" title="{{ p.latest_audio.error_message }}">✗ Failed</span>
+                  {% else %}
+                    <span class="vs-badge vs-badge-missing">— Missing</span>
+                  {% endif %}
+                  {% endwith %}
+                </td>
+
+                <!-- Audio player -->
+                <td>
+                  {% with audio=p.latest_audio %}
+                  {% if audio and audio.status == "generated" %}
+                  <div class="vs-player">
+                    <audio id="aud-{{ audio.pk }}" preload="none"
+                           src="{% url 'voicestudio:serve_audio' project.pk audio.pk %}">
+                    </audio>
+                    <button class="play-btn" onclick="togglePlay({{ audio.pk }})" id="play-btn-{{ audio.pk }}" title="Play">▶</button>
+                    <span style="font-size:.7rem;color:#475569;">{{ audio.file_size_bytes|filesizeformat }}</span>
+                    <a href="{% url 'voicestudio:download_audio' project.pk audio.pk %}" class="btn btn-outline btn-xs" title="Download MP3">⬇</a>
+                  </div>
+                  {% else %}
+                  <span style="color:#475569;font-size:.75rem;">—</span>
+                  {% endif %}
+                  {% endwith %}
+                </td>
+
+                <!-- Row actions -->
+                <td>
+                  <div class="row-actions">
+                    <!-- Generate single -->
+                    <form method="post" action="{% url 'voicestudio:generate_single' project.pk p.pk %}"
+                          data-gen-title="Generating Voice"
+                          data-gen-subtitle="{{ p.prompt_key|default:p.prompt_text|truncatechars:40 }}"
+                          data-gen-steps="Preparing text|Calling {{ vs.provider }}|Saving audio">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-success btn-xs"
+                              {% if not vs.default_voice_id and not p.voice_id_override %}disabled title="Set a voice in settings first"{% endif %}>
+                        ▶
+                      </button>
+                    </form>
+                    <!-- Edit -->
+                    <button class="btn btn-outline btn-xs vs-edit-btn"
+                            data-prompt-id="{{ p.pk }}"
+                            data-prompt-text="{{ p.prompt_text|escapejs }}"
+                            data-voice-id="{{ p.voice_id_override|escapejs }}"
+                            data-voice-name="{{ p.voice_name_override|escapejs }}">
+                      ✏
+                    </button>
+                    <!-- Delete -->
+                    <form method="post" action="{% url 'voicestudio:delete_prompt' project.pk p.pk %}"
+                          onsubmit="return confirm('Delete this prompt and its audio?')">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-danger btn-xs">🗑</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endfor %}
+      </div><!-- /grp -->
+    </div>
+    {% endfor %}
+
+  </div><!-- /card-body -->
+</div>
+{% endif %}
+
+</div><!-- /vs-page -->
+
+<!-- ── Edit Modal ─────────────────────────────────────────────────────────── -->
+<div class="edit-modal-bg" id="edit-modal">
+  <div class="edit-modal">
+    <h4>Edit Prompt</h4>
+    <form method="post" id="edit-form">
+      {% csrf_token %}
+      <div class="field-group" style="margin-bottom:10px;">
+        <label>Prompt Text</label>
+        <textarea name="prompt_text" id="edit-text" rows="4"></textarea>
+      </div>
+      <div class="settings-grid" style="margin-bottom:10px;">
+        <div class="field-group">
+          <label>Voice Override (optional)</label>
+          <select name="voice_id_override" id="edit-voice-id" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:6px 10px;color:#e2e8f0;font-size:.82rem;">
+            <option value="">— use project default —</option>
+            {% for v in voices %}
+            <option value="{{ v.voice_id }}" data-name="{{ v.name }}">{{ v.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field-group">
+          <label style="color:transparent;">.</label>
+          <div style="font-size:.78rem;color:#64748b;padding-top:8px;">Override the default voice for this prompt only.</div>
+        </div>
+      </div>
+      <input type="hidden" name="voice_name_override" id="edit-voice-name">
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeEdit()">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ── Single-prompt progress overlay ────────────────────────────────────── -->
+<div id="sp-overlay" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);backdrop-filter:blur(3px);align-items:center;justify-content:center;">
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:24px 28px;width:360px;max-width:92vw;text-align:center;">
+    <div style="width:32px;height:32px;border:3px solid #1e293b;border-top-color:#3b82f6;border-radius:50%;animation:gap-spin .7s linear infinite;margin:0 auto 14px;"></div>
+    <div style="font-size:.95rem;font-weight:700;color:#e2e8f0;margin-bottom:4px;" id="sp-title">Generating…</div>
+    <div style="font-size:.78rem;color:#64748b;" id="sp-sub"></div>
+  </div>
+</div>
+
+<script>
+/* ── Collapsible helpers ────────────────────────────────────────────────── */
+function toggleCard(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.style.maxHeight = el.style.maxHeight === '0px' || el.style.maxHeight === '0'
+    ? el.scrollHeight + 'px'
+    : '0px';
+}
+function toggleGroup(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const arrow = document.getElementById('grp-arrow-' + id.replace('grp-', ''));
+  const hidden = el.style.display === 'none';
+  el.style.display = hidden ? '' : 'none';
+  if (arrow) arrow.textContent = hidden ? '▾' : '▸';
+}
+
+/* ── Audio player ───────────────────────────────────────────────────────── */
+let currentAudio = null;
+function togglePlay(id) {
+  const aud = document.getElementById('aud-' + id);
+  const btn = document.getElementById('play-btn-' + id);
+  if (!aud) return;
+  if (currentAudio && currentAudio !== aud) {
+    currentAudio.pause();
+    currentAudio.currentTime = 0;
+    const prevBtn = document.getElementById('play-btn-' + currentAudio.id.replace('aud-', ''));
+    if (prevBtn) prevBtn.textContent = '▶';
+  }
+  if (aud.paused) {
+    aud.play();
+    btn.textContent = '⏸';
+    currentAudio = aud;
+  } else {
+    aud.pause();
+    btn.textContent = '▶';
+  }
+  aud.onended = () => { btn.textContent = '▶'; };
+}
+
+/* ── Voice settings helpers ─────────────────────────────────────────────── */
+function updateVoiceName(select) {
+  const opt = select.options[select.selectedIndex];
+  document.getElementById('voice-name-hidden').value = opt.dataset.name || opt.text;
+}
+function reloadVoices(provider) {
+  const url = "{% url 'voicestudio:list_voices_api' project.pk %}?provider=" + encodeURIComponent(provider);
+  fetch(url, {credentials: 'same-origin'})
+    .then(r => r.json())
+    .then(data => {
+      const sel = document.getElementById('voice-select');
+      const cur = "{{ vs.default_voice_id }}";
+      sel.innerHTML = '<option value="">— select a voice —</option>';
+      (data.voices || []).forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = v.voice_id;
+        opt.dataset.name = v.name;
+        opt.textContent = v.name + (v.description ? ' — ' + v.description.substring(0,40) : '');
+        if (v.voice_id === cur) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    })
+    .catch(e => console.error('Voice list fetch failed:', e));
+}
+
+/* ── Edit modal ─────────────────────────────────────────────────────────── */
+function openEdit(promptId, text, voiceIdOverride, voiceNameOverride) {
+  document.getElementById('edit-text').value = text;
+  const form = document.getElementById('edit-form');
+  form.action = '/workspace/p/{{ project.pk }}/voice/prompt/' + promptId + '/update/';
+  const sel = document.getElementById('edit-voice-id');
+  sel.value = voiceIdOverride || '';
+  document.getElementById('edit-voice-name').value = voiceNameOverride || '';
+  document.getElementById('edit-modal').classList.add('open');
+}
+function closeEdit() {
+  document.getElementById('edit-modal').classList.remove('open');
+}
+document.getElementById('edit-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeEdit();
+});
+document.getElementById('edit-voice-id').addEventListener('change', function() {
+  const opt = this.options[this.selectedIndex];
+  document.getElementById('edit-voice-name').value = opt.dataset.name || '';
+});
+// Event delegation for edit buttons (avoids inline JS with complex data)
+document.addEventListener('click', function(e) {
+  const btn = e.target.closest('.vs-edit-btn');
+  if (!btn) return;
+  openEdit(
+    btn.dataset.promptId,
+    btn.dataset.promptText,
+    btn.dataset.voiceId,
+    btn.dataset.voiceName
+  );
+});
+
+/* ── Single-prompt generation overlay ──────────────────────────────────── */
+document.querySelectorAll('form[data-gen-title]').forEach(form => {
+  form.addEventListener('submit', function() {
+    const ov = document.getElementById('sp-overlay');
+    document.getElementById('sp-title').textContent = this.dataset.genTitle || 'Generating…';
+    document.getElementById('sp-sub').textContent  = this.dataset.genSubtitle || '';
+    ov.style.display = 'flex';
+  });
+});
+
+/* ── Generate-All SSE ───────────────────────────────────────────────────── */
+function startGenerateAll(onlyMissing = true) {
+  const prog = document.getElementById('gen-progress');
+  const fill = document.getElementById('gap-fill');
+  const label = document.getElementById('gap-label');
+  const count = document.getElementById('gap-count');
+  const log   = document.getElementById('gap-log');
+
+  prog.classList.add('active');
+  fill.style.width = '0%';
+  label.textContent = 'Connecting…';
+  count.textContent = '';
+  log.innerHTML = '';
+
+  document.getElementById('btn-gen-all').disabled = true;
+  document.getElementById('btn-regen-all').disabled = true;
+
+  const url = "{% url 'voicestudio:generate_all_stream' project.pk %}?only_missing=" + (onlyMissing ? '1' : '0');
+  const es = new EventSource(url);
+
+  es.onmessage = function(e) {
+    const data = JSON.parse(e.data);
+
+    if (data.done === true) {
+      es.close();
+      label.textContent = 'Generation complete — reloading…';
+      fill.style.width = '100%';
+      document.getElementById('btn-gen-all').disabled = false;
+      document.getElementById('btn-regen-all').disabled = false;
+      setTimeout(() => window.location.reload(), 1000);
+      return;
+    }
+
+    if (data.error) {
+      es.close();
+      label.textContent = 'Error: ' + data.error;
+      fill.style.width = '100%';
+      document.getElementById('btn-gen-all').disabled = false;
+      document.getElementById('btn-regen-all').disabled = false;
+      return;
+    }
+
+    const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
+    fill.style.width = pct + '%';
+    label.textContent = data.key || 'Generating…';
+    count.textContent = data.done + ' / ' + data.total;
+
+    const line = document.createElement('div');
+    line.className = 'gap-log-line ' + (data.status === 'generated' ? 'ok' : 'fail');
+    const icon = data.status === 'generated' ? '✓' : '✗';
+    line.textContent = icon + ' ' + (data.key || 'prompt') + (data.error ? ' — ' + data.error : '');
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+  };
+
+  es.onerror = function() {
+    es.close();
+    label.textContent = 'Connection error — reloading…';
+    document.getElementById('btn-gen-all').disabled = false;
+    document.getElementById('btn-regen-all').disabled = false;
+    setTimeout(() => window.location.reload(), 1500);
+  };
+}
+</script>
+{% endblock %}

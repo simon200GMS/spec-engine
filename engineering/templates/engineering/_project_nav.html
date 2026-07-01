@@ -39,6 +39,7 @@
   <a href="{% url 'engineering:pcb' project.pk %}" class="{% if active == 'pcb' %}active{% endif %}">⬛ PCB</a>
   <a href="{% url 'engineering:design_concepts' project.pk %}" class="{% if active == 'design' %}active{% endif %}">🎨 Design</a>
   <a href="{% url 'engineering:enclosure' project.pk %}" class="{% if active == 'enclosure' %}active{% endif %}">🖨 Enclosure</a>
+  <a href="{% url 'voicestudio:studio' project.pk %}" class="{% if active == 'voicestudio' %}active{% endif %}">🎙 Voice</a>
   <a href="{% url 'lifecycle:agents_console' project.pk %}" class="{% if active == 'agents' %}active{% endif %}">🤖 Agents</a>
   {% if project.has_specification %}
     <a href="{% url 'specs:spec_detail' project.pk %}" target="_blank">Full spec ↗</a>

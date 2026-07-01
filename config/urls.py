@@ -16,6 +16,7 @@ urlpatterns = [
     path("workspace/", include("pipeline.urls")),
     path("workspace/", include("sourcing.urls")),
     path("workspace/", include("lifecycle.urls")),
+    path("workspace/", include("voicestudio.urls")),
     path("api/", include("engineering.api_urls")),
     path("api-auth/", include("rest_framework.urls")),
 ]

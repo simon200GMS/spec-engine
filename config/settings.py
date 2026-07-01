@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "pipeline",
     "sourcing",
     "lifecycle",
+    "voicestudio",
 ]
 
 MIDDLEWARE = [
@@ -195,3 +196,10 @@ OPENAI_MODEL = config("OPENAI_MODEL", default="gpt-4o")
 
 # Default currency used when presenting cost estimates.
 DEFAULT_CURRENCY = config("DEFAULT_CURRENCY", default="USD")
+
+# ---------------------------------------------------------------------------
+# TTS / Voice Studio configuration
+#   TTS_PROVIDER: "mock" (default) | "elevenlabs"
+# ---------------------------------------------------------------------------
+TTS_PROVIDER = config("TTS_PROVIDER", default="mock")
+ELEVENLABS_API_KEY = config("ELEVENLABS_API_KEY", default="")
