@@ -90,8 +90,7 @@ def _call_llm(system: str, user: str) -> str:
 
 def _run_sa(vpk: int, user_id: int):
     """Runs in a background thread for standalone VoiceProject."""
-    import django
-    from django.contrib.auth import get_user_model
+    from django.db import connection
     from .models import VoiceProject
 
     try:
@@ -102,6 +101,10 @@ def _run_sa(vpk: int, user_id: int):
 
         vp.gen_status = {"state": "running", "step": "Calling AI…"}
         vp.save(update_fields=["gen_status"])
+
+        # Close DB connection before the long LLM call so the connection pool
+        # is not held open during the 60-90 second Anthropic request.
+        connection.close()
 
         raw = _call_llm(SYSTEM, _user_prompt(idea, spec_summary, game_structure))
 
