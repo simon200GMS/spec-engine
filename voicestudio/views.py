@@ -517,13 +517,16 @@ def _download_audio_response(audio: VoiceAudio, filename: str):
 
 
 def _list_voices_response(request, vs: VoiceSettings):
+    from django.conf import settings as django_settings
     provider_name = request.GET.get("provider", vs.provider)
+    # Resolve key: per-settings DB key first, then env var
+    api_key = vs.api_key or getattr(django_settings, "ELEVENLABS_API_KEY", "")
     try:
-        provider = get_provider(provider_name, api_key=vs.api_key)
+        provider = get_provider(provider_name, api_key=api_key)
         voices = [{"voice_id": v.voice_id, "name": v.name, "description": v.description} for v in provider.list_voices()]
         return JsonResponse({"voices": voices})
     except TTSError as exc:
-        return JsonResponse({"error": str(exc)}, status=400)
+        return JsonResponse({"error": str(exc), "provider": provider_name, "has_key": bool(api_key)}, status=400)
 
 
 def _apply_settings_post(vs: VoiceSettings, post):
