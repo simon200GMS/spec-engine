@@ -1,8 +1,7 @@
 """AI script generator for Voice Studio.
 
-Calls the configured LLM provider to generate a complete voice prompt list
-for a product, then bulk-creates VoicePrompt records. Yields SSE-compatible
-progress dicts so callers can stream updates to the browser.
+Runs generation in a background thread so the HTTP request returns immediately.
+Status is written to VoiceProject.gen_status (JSONField) and polled by the browser.
 """
 
 from __future__ import annotations
@@ -10,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 from typing import Iterator
 
 from django.conf import settings
@@ -54,15 +54,12 @@ no placeholders, no "till Z" shorthands. Every line must be fully written out.""
 
 
 # ---------------------------------------------------------------------------
-# Streaming LLM call — keeps SSE connection alive during long generation
+# LLM call (blocking, runs inside thread)
 # ---------------------------------------------------------------------------
 
-def _stream_complete(system: str, user: str) -> Iterator[dict]:
-    """Stream the LLM response, yielding ping events while waiting and returning
-    the full text as the last yielded dict: {"raw": "..."}."""
+def _call_llm(system: str, user: str) -> str:
     provider = get_provider()
 
-    # If Anthropic: use native streaming so we can forward tokens / heartbeats
     if getattr(provider, "name", "") == "anthropic" and settings.ANTHROPIC_API_KEY:
         try:
             import anthropic
@@ -80,102 +77,108 @@ def _stream_complete(system: str, user: str) -> Iterator[dict]:
             ) as stream:
                 for text in stream.text_stream:
                     chunks.append(text)
-                    # Yield a ping every ~50 chunks to keep the SSE connection alive
-                    if len(chunks) % 10 == 0:
-                        yield {"ping": True, "tokens": len(chunks)}
         except Exception as exc:
             raise LLMError(f"Anthropic API call failed: {exc}") from exc
+        return "".join(chunks)
 
-        yield {"raw": "".join(chunks)}
-        return
-
-    # Fallback: blocking complete() for non-Anthropic providers
-    raw = provider.complete(system=system, user=user, max_tokens=16000)
-    yield {"raw": raw}
+    return provider.complete(system=system, user=user, max_tokens=16000)
 
 
 # ---------------------------------------------------------------------------
-# Public API
+# Background thread workers
 # ---------------------------------------------------------------------------
 
+def _run_sa(vpk: int, user_id: int):
+    """Runs in a background thread for standalone VoiceProject."""
+    import django
+    from django.contrib.auth import get_user_model
+    from .models import VoiceProject
+
+    try:
+        vp = VoiceProject.objects.get(pk=vpk)
+        idea = vp.name
+        spec_summary = vp.description or idea
+        game_structure = _build_game_structure_sa(vp)
+
+        vp.gen_status = {"state": "running", "step": "Calling AI…"}
+        vp.save(update_fields=["gen_status"])
+
+        raw = _call_llm(SYSTEM, _user_prompt(idea, spec_summary, game_structure))
+
+        vp.refresh_from_db(fields=["gen_status"])
+        vp.gen_status = {"state": "parsing", "step": "Parsing response…"}
+        vp.save(update_fields=["gen_status"])
+
+        prompts = _parse_prompts(raw)
+        if not prompts:
+            vp.gen_status = {"state": "error", "message": "AI returned an empty prompt list."}
+            vp.save(update_fields=["gen_status"])
+            return
+
+        created, skipped = _save_prompts_sa(vp, prompts)
+        vp.gen_status = {"state": "done", "created": created, "skipped": skipped}
+        vp.save(update_fields=["gen_status"])
+
+    except Exception as exc:
+        logger.exception("Script generation failed for VoiceProject %s", vpk)
+        try:
+            vp = VoiceProject.objects.get(pk=vpk)
+            vp.gen_status = {"state": "error", "message": str(exc)}
+            vp.save(update_fields=["gen_status"])
+        except Exception:
+            pass
+
+
+def _run_product(project_pk: int, user_id: int):
+    """Runs in a background thread for Product-linked projects."""
+    from specs.models import Product
+    from .models import VoicePrompt
+
+    try:
+        project = Product.objects.get(pk=project_pk)
+        idea = str(project.title or getattr(project, "idea", "") or "")
+        spec_summary = _get_spec_summary(project)
+        game_structure = _build_game_structure(project)
+
+        raw = _call_llm(SYSTEM, _user_prompt(idea, spec_summary, game_structure))
+        prompts = _parse_prompts(raw)
+        if not prompts:
+            return
+
+        _save_prompts(project, prompts)
+
+    except Exception as exc:
+        logger.exception("Script generation failed for Product %s", project_pk)
+
+
+# ---------------------------------------------------------------------------
+# Public API — start background thread, return immediately
+# ---------------------------------------------------------------------------
+
+def start_generate_script_sa(voice_project, user) -> None:
+    """Launch generation in a background thread. Updates voice_project.gen_status."""
+    from .models import VoiceProject
+    voice_project.gen_status = {"state": "running", "step": "Starting…"}
+    voice_project.save(update_fields=["gen_status"])
+    t = threading.Thread(target=_run_sa, args=(voice_project.pk, user.pk), daemon=True)
+    t.start()
+
+
+def start_generate_script(project, user) -> None:
+    """Launch generation in a background thread for a Product."""
+    t = threading.Thread(target=_run_product, args=(project.pk, user.pk), daemon=True)
+    t.start()
+
+
+# Legacy SSE generators kept for the generate-all flow (short enough not to timeout)
 def generate_script_sa(voice_project, user) -> Iterator[dict]:
-    """Standalone version — VoiceProject instead of Product."""
-    yield {"step": "Preparing context…", "done": 0, "total": 4}
-
-    idea = str(voice_project.name)
-    spec_summary = voice_project.description or idea
-
-    yield {"step": "Building game structure…", "done": 1, "total": 4}
-    game_structure = _build_game_structure_sa(voice_project)
-
-    yield {"step": "Calling AI to generate script…", "done": 2, "total": 4}
-    try:
-        raw = None
-        for event in _stream_complete(SYSTEM, _user_prompt(idea, spec_summary, game_structure)):
-            if "ping" in event:
-                yield event  # forward heartbeat to browser
-            elif "raw" in event:
-                raw = event["raw"]
-    except LLMError as exc:
-        yield {"error": str(exc)}
-        return
-    except Exception as exc:
-        yield {"error": f"LLM call failed: {exc}"}
-        return
-
-    yield {"step": "Parsing and saving prompts…", "done": 3, "total": 4}
-    try:
-        prompts = _parse_prompts(raw or "")
-    except Exception as exc:
-        yield {"error": f"Could not parse LLM response: {exc}"}
-        return
-
-    if not prompts:
-        yield {"error": "AI returned an empty prompt list. Try again."}
-        return
-
-    created, skipped = _save_prompts_sa(voice_project, prompts, user)
-    yield {"step": "Done", "done": 4, "total": 4, "created": created, "skipped": skipped}
+    start_generate_script_sa(voice_project, user)
+    yield {"step": "Started", "done": 1, "total": 1}
 
 
 def generate_script(project, user) -> Iterator[dict]:
-    """Generate complete voice prompts for *project* and save them."""
-    yield {"step": "Preparing product context…", "done": 0, "total": 4}
-
-    idea = str(project.title or project.idea or "")
-    spec_summary = _get_spec_summary(project)
-
-    yield {"step": "Building game structure…", "done": 1, "total": 4}
-    game_structure = _build_game_structure(project)
-
-    yield {"step": "Calling AI to generate script…", "done": 2, "total": 4}
-    try:
-        raw = None
-        for event in _stream_complete(SYSTEM, _user_prompt(idea, spec_summary, game_structure)):
-            if "ping" in event:
-                yield event
-            elif "raw" in event:
-                raw = event["raw"]
-    except LLMError as exc:
-        yield {"error": str(exc)}
-        return
-    except Exception as exc:
-        yield {"error": f"LLM call failed: {exc}"}
-        return
-
-    yield {"step": "Parsing and saving prompts…", "done": 3, "total": 4}
-    try:
-        prompts = _parse_prompts(raw or "")
-    except Exception as exc:
-        yield {"error": f"Could not parse LLM response: {exc}"}
-        return
-
-    if not prompts:
-        yield {"error": "AI returned an empty prompt list. Try again."}
-        return
-
-    created, skipped = _save_prompts(project, prompts, user)
-    yield {"step": "Done", "done": 4, "total": 4, "created": created, "skipped": skipped}
+    start_generate_script(project, user)
+    yield {"step": "Started", "done": 1, "total": 1}
 
 
 # ---------------------------------------------------------------------------
@@ -197,9 +200,7 @@ def _get_spec_summary(project) -> str:
 
 
 def _build_game_structure(project) -> str:
-    """Use existing VoicePrompts as the structure skeleton, or a generic template."""
-    if project is None:
-        return """This is a children's educational toy with buttons for letters A-Z and numbers 0-9.
+    _default = """This is a children's educational toy with buttons for letters A-Z and numbers 0-9.
 Games likely include:
 - Phonics: speak each letter sound
 - Word association: "A is for Apple, A A Apple" through Z
@@ -209,11 +210,31 @@ Games likely include:
 - Songs: ABC song, phonics song
 Generate a complete, age-appropriate (3-7 years) voice script covering all these games."""
 
+    if project is None:
+        return _default
+
     existing = list(
         project.voice_prompts.order_by("order", "game", "category", "prompt_key")
         .values("game", "category", "prompt_key", "prompt_text")[:200]
     )
+    if not existing:
+        return _default
 
+    lines = []
+    current_game = None
+    for p in existing:
+        if p["game"] != current_game:
+            current_game = p["game"]
+            lines.append(f"\nGame: {current_game}")
+        lines.append(f"  [{p['category']}] {p['prompt_key']}: {p['prompt_text']}")
+    return "\n".join(lines)
+
+
+def _build_game_structure_sa(voice_project) -> str:
+    existing = list(
+        voice_project.prompts.order_by("order", "game", "category", "prompt_key")
+        .values("game", "category", "prompt_key", "prompt_text")[:200]
+    )
     if existing:
         lines = []
         current_game = None
@@ -223,16 +244,8 @@ Generate a complete, age-appropriate (3-7 years) voice script covering all these
                 lines.append(f"\nGame: {current_game}")
             lines.append(f"  [{p['category']}] {p['prompt_key']}: {p['prompt_text']}")
         return "\n".join(lines)
-
-    return """This is a children's educational toy with buttons for letters A-Z and numbers 0-9.
-Games likely include:
-- Phonics: speak each letter sound
-- Word association: "A is for Apple, A A Apple" through Z
-- Find the letter: "Can you find the letter A?" with correct/wrong responses
-- Spelling: "Can you spell CAT? c-a-t" with correct/wrong responses
-- Number recognition: speak each number 0-9
-- Songs: ABC song, phonics song
-Generate a complete, age-appropriate (3-7 years) voice script covering all these games."""
+    desc = voice_project.description or ""
+    return desc or _build_game_structure(None)
 
 
 def _parse_prompts(raw: str) -> list[dict]:
@@ -247,7 +260,7 @@ def _parse_prompts(raw: str) -> list[dict]:
         if start != -1 and end != -1 and end > start:
             candidate = raw[start: end + 1]
 
-    # 3. JSON object wrapping the array — e.g. {"prompts": [...]}
+    # 3. JSON object wrapping the array
     if candidate is None:
         obj_start = raw.find("{")
         obj_end = raw.rfind("}")
@@ -261,16 +274,15 @@ def _parse_prompts(raw: str) -> list[dict]:
             except (json.JSONDecodeError, ValueError):
                 pass
 
-    # 4. Truncated response — grab from first [ to end and recover complete objects
+    # 4. Truncated — grab from first [ and recover complete objects
     if candidate is None:
         start = raw.find("[")
         if start != -1:
             candidate = raw[start:]
         else:
             preview = repr(raw[:300])
-            raise ValueError(f"No JSON array found in AI response. Raw (first 300 chars): {preview}")
+            raise ValueError(f"No JSON array found in AI response. Raw: {preview}")
 
-    # Try strict parse; fall back to recovering complete objects from truncated JSON
     try:
         data = json.loads(candidate)
         if not isinstance(data, list):
@@ -286,7 +298,7 @@ def _parse_prompts(raw: str) -> list[dict]:
                 continue
         if not recovered:
             preview = repr(raw[:300])
-            raise ValueError(f"Could not recover any objects from truncated response. Raw: {preview}")
+            raise ValueError(f"Could not recover objects from truncated response. Raw: {preview}")
         return _validate_prompts(recovered)
 
 
@@ -308,25 +320,7 @@ def _validate_prompts(data: list) -> list[dict]:
     return result
 
 
-def _build_game_structure_sa(voice_project) -> str:
-    existing = list(
-        voice_project.prompts.order_by("order", "game", "category", "prompt_key")
-        .values("game", "category", "prompt_key", "prompt_text")[:200]
-    )
-    if existing:
-        lines = []
-        current_game = None
-        for p in existing:
-            if p["game"] != current_game:
-                current_game = p["game"]
-                lines.append(f"\nGame: {current_game}")
-            lines.append(f"  [{p['category']}] {p['prompt_key']}: {p['prompt_text']}")
-        return "\n".join(lines)
-    desc = voice_project.description or ""
-    return desc or _build_game_structure(None)
-
-
-def _save_prompts_sa(voice_project, prompts: list[dict], user) -> tuple[int, int]:
+def _save_prompts_sa(voice_project, prompts: list[dict]) -> tuple[int, int]:
     from .models import VoicePrompt
     created = skipped = 0
     existing_keys = set(voice_project.prompts.values_list("prompt_key", flat=True))
@@ -351,14 +345,10 @@ def _save_prompts_sa(voice_project, prompts: list[dict], user) -> tuple[int, int
     return created, skipped
 
 
-def _save_prompts(project, prompts: list[dict], user) -> tuple[int, int]:
+def _save_prompts(project, prompts: list[dict]) -> tuple[int, int]:
     from .models import VoicePrompt
-
     created = skipped = 0
-    existing_keys = set(
-        project.voice_prompts.values_list("prompt_key", flat=True)
-    )
-
+    existing_keys = set(project.voice_prompts.values_list("prompt_key", flat=True))
     to_create = []
     for p in prompts:
         key = p["prompt_key"]
@@ -374,9 +364,7 @@ def _save_prompts(project, prompts: list[dict], user) -> tuple[int, int]:
             prompt_text=p["prompt_text"],
             order=p["order"],
         ))
-
     if to_create:
         VoicePrompt.objects.bulk_create(to_create, batch_size=200)
         created = len(to_create)
-
     return created, skipped

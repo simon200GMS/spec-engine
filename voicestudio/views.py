@@ -102,6 +102,7 @@ def studio(request, pk):
         "url_clear":          f"/workspace/p/{pk}/voice/clear/",
         "url_gen_all_stream": f"/workspace/p/{pk}/voice/generate/all/stream/",
         "url_gen_script":     f"/workspace/p/{pk}/voice/generate/script/stream/",
+        "url_gen_script_status": "",
         "url_download_zip":   f"/workspace/p/{pk}/voice/download/zip/",
         "url_list_voices":    f"/workspace/p/{pk}/voice/api/voices/",
         "url_prompt_base":    f"/workspace/p/{pk}/voice/prompt/",
@@ -216,25 +217,15 @@ def generate_all_stream(request, pk):
     return resp
 
 
+@require_POST
 @role_required(*WORKSPACE)
 def generate_script_stream(request, pk):
+    """Start script generation in background thread; browser polls /status/ for result."""
     project = _get_project(request.user, pk)
     if not eng_services.can_edit(request.user, project):
         raise PermissionDenied
-
-    def event_stream():
-        try:
-            for progress in script_generator.generate_script(project, request.user):
-                yield f"data: {json.dumps(progress)}\n\n"
-        except Exception as exc:
-            logger.exception("generate_script_stream error for project %s", pk)
-            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
-        yield 'data: {"done": true}\n\n'
-
-    resp = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
-    resp["Cache-Control"] = "no-cache"
-    resp["X-Accel-Buffering"] = "no"
-    return resp
+    script_generator.start_generate_script(project, request.user)
+    return JsonResponse({"started": True})
 
 
 @require_GET
@@ -347,6 +338,7 @@ def sa_studio(request, vpk):
         "url_clear":          f"/workspace/voice/{vpk}/clear/",
         "url_gen_all_stream": f"/workspace/voice/{vpk}/generate/all/stream/",
         "url_gen_script":     f"/workspace/voice/{vpk}/generate/script/stream/",
+        "url_gen_script_status": f"/workspace/voice/{vpk}/generate/script/status/",
         "url_download_zip":   f"/workspace/voice/{vpk}/download/zip/",
         "url_list_voices":    f"/workspace/voice/{vpk}/api/voices/",
         "url_prompt_base":    f"/workspace/voice/{vpk}/prompt/",
@@ -425,23 +417,21 @@ def sa_generate_all_stream(request, vpk):
     return resp
 
 
+@require_POST
 @login_required
 def sa_generate_script_stream(request, vpk):
+    """Start script generation in background thread; browser polls /status/ for result."""
     vp = get_object_or_404(VoiceProject, pk=vpk, created_by=request.user)
+    script_generator.start_generate_script_sa(vp, request.user)
+    return JsonResponse({"started": True})
 
-    def event_stream():
-        try:
-            for progress in script_generator.generate_script_sa(vp, request.user):
-                yield f"data: {json.dumps(progress)}\n\n"
-        except Exception as exc:
-            logger.exception("sa_generate_script_stream error for vp %s", vpk)
-            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
-        yield 'data: {"done": true}\n\n'
 
-    resp = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
-    resp["Cache-Control"] = "no-cache"
-    resp["X-Accel-Buffering"] = "no"
-    return resp
+@require_GET
+@login_required
+def sa_generate_script_status(request, vpk):
+    """Poll endpoint — returns current gen_status for the VoiceProject."""
+    vp = get_object_or_404(VoiceProject, pk=vpk, created_by=request.user)
+    return JsonResponse(vp.gen_status or {"state": "idle"})
 
 
 @require_POST

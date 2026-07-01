@@ -538,23 +538,49 @@ function startGenerateScript() {
   const count = document.getElementById('gsp-count');
   const log = document.getElementById('gsp-log');
   const btn = document.getElementById('btn-gen-script');
-  prog.classList.add('active'); fill.style.width = '0%';
-  label.textContent = 'Connecting to AI…'; count.textContent = ''; log.innerHTML = ''; btn.disabled = true;
-  const es = new EventSource("{{ url_gen_script }}");
-  es.onmessage = function(e) {
-    const data = JSON.parse(e.data);
-    if (data.done === true) { es.close(); label.textContent = 'Script generated — reloading…'; fill.style.width = '100%'; btn.disabled = false; setTimeout(() => window.location.reload(), 800); return; }
-    if (data.error) { es.close(); label.textContent = '✗ Error: ' + data.error; fill.style.width = '100%'; btn.disabled = false; const l = document.createElement('div'); l.className = 'gap-log-line fail'; l.textContent = data.error; log.appendChild(l); return; }
-    if (data.ping) { label.textContent = 'AI writing script… (' + (data.tokens || '…') + ' tokens so far)'; return; }
-    if (data.step) {
-      const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
-      fill.style.width = pct + '%'; label.textContent = data.step;
-      count.textContent = data.created !== undefined ? data.created + ' prompts created' : data.done + ' / ' + data.total;
-      if (data.created !== undefined) { const l = document.createElement('div'); l.className = 'gap-log-line ok'; l.textContent = '✓ Created ' + data.created + ' prompts' + (data.skipped > 0 ? ', skipped ' + data.skipped : ''); log.appendChild(l); }
-      const l2 = document.createElement('div'); l2.className = 'gap-log-line'; l2.textContent = data.step; log.appendChild(l2); log.scrollTop = log.scrollHeight;
-    }
-  };
-  es.onerror = function() { es.close(); label.textContent = 'Connection lost — please try again.'; btn.disabled = false; };
+  prog.classList.add('active'); fill.style.width = '10%';
+  label.textContent = 'Starting AI generation…'; count.textContent = ''; log.innerHTML = ''; btn.disabled = true;
+
+  const statusUrl = "{{ url_gen_script_status }}";
+  const startUrl = "{{ url_gen_script }}";
+  const csrfToken = document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
+
+  // POST to start the background job
+  fetch(startUrl, { method: 'POST', headers: {'X-CSRFToken': csrfToken} })
+    .then(r => r.json())
+    .then(() => {
+      if (!statusUrl) { label.textContent = 'Generation started — reload in ~60s.'; return; }
+      label.textContent = 'AI generating script… (this takes 60–90 seconds)';
+      fill.style.width = '30%';
+      let dots = 0;
+      const pollTimer = setInterval(() => {
+        dots = (dots + 1) % 4;
+        label.textContent = 'AI generating script' + '.'.repeat(dots + 1);
+        fetch(statusUrl)
+          .then(r => r.json())
+          .then(data => {
+            if (data.state === 'done') {
+              clearInterval(pollTimer);
+              fill.style.width = '100%';
+              label.textContent = '✓ Created ' + data.created + ' prompts — reloading…';
+              count.textContent = data.created + ' prompts created' + (data.skipped > 0 ? ', ' + data.skipped + ' skipped' : '');
+              btn.disabled = false;
+              setTimeout(() => window.location.reload(), 800);
+            } else if (data.state === 'error') {
+              clearInterval(pollTimer);
+              fill.style.width = '100%';
+              label.textContent = '✗ Error: ' + data.message;
+              btn.disabled = false;
+              const l = document.createElement('div'); l.className = 'gap-log-line fail'; l.textContent = data.message; log.appendChild(l);
+            }
+          })
+          .catch(() => {}); // ignore transient poll failures
+      }, 3000);
+    })
+    .catch(err => {
+      label.textContent = '✗ Failed to start: ' + err;
+      btn.disabled = false;
+    });
 }
 
 function startGenerateAll(onlyMissing = true) {
