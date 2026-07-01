@@ -519,7 +519,7 @@ def _download_audio_response(audio: VoiceAudio, filename: str):
 def _list_voices_response(request, vs: VoiceSettings):
     provider_name = request.GET.get("provider", vs.provider)
     try:
-        provider = get_provider(provider_name)
+        provider = get_provider(provider_name, api_key=vs.api_key)
         voices = [{"voice_id": v.voice_id, "name": v.name, "description": v.description} for v in provider.list_voices()]
         return JsonResponse({"voices": voices})
     except TTSError as exc:
@@ -528,6 +528,9 @@ def _list_voices_response(request, vs: VoiceSettings):
 
 def _apply_settings_post(vs: VoiceSettings, post):
     vs.provider           = post.get("provider", "mock")
+    new_key = post.get("api_key", "").strip()
+    if new_key:
+        vs.api_key = new_key
     vs.default_voice_id   = post.get("voice_id", "")
     vs.default_voice_name = post.get("voice_name", "")
     try:

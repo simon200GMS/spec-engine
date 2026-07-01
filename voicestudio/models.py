@@ -53,6 +53,7 @@ class VoiceSettings(models.Model):
         on_delete=models.CASCADE, related_name="settings"
     )
     provider = models.CharField(max_length=32, default="mock")
+    api_key = models.CharField(max_length=256, blank=True)
     default_voice_id = models.CharField(max_length=128, blank=True)
     default_voice_name = models.CharField(max_length=128, blank=True)
     stability = models.FloatField(default=0.5)

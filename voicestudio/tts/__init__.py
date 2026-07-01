@@ -7,13 +7,13 @@ from django.conf import settings
 from .base import TTSError, TTSProvider, VoiceOption
 
 
-def get_provider(provider_name: str | None = None) -> TTSProvider:
+def get_provider(provider_name: str | None = None, api_key: str = "") -> TTSProvider:
     """Return the configured TTS provider instance."""
     name = provider_name or getattr(settings, "TTS_PROVIDER", "mock")
 
     if name == "elevenlabs":
         from .elevenlabs_provider import ElevenLabsProvider
-        key = getattr(settings, "ELEVENLABS_API_KEY", "")
+        key = api_key or getattr(settings, "ELEVENLABS_API_KEY", "")
         return ElevenLabsProvider(api_key=key)
 
     from .mock_provider import MockTTSProvider

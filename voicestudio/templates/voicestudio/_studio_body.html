@@ -207,6 +207,11 @@ input[type=range] { accent-color:#3b82f6; width:100%; }
             </select>
           </div>
           <div class="field-group">
+            <label>API Key</label>
+            <input type="password" name="api_key" placeholder="{% if vs.api_key %}••••••••••••{% else %}Paste ElevenLabs key{% endif %}" value="">
+            <small style="color:#888;">Leave blank to keep existing key</small>
+          </div>
+          <div class="field-group">
             <label>Default Voice</label>
             <div class="voice-select">
               <select name="voice_id" id="voice-select" onchange="updateVoiceName(this)">
