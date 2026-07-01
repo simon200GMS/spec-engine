@@ -16,11 +16,7 @@ class ElevenLabsProvider(TTSProvider):
         if not api_key:
             raise TTSError("ElevenLabs API key is not configured.")
         self._api_key = api_key
-        self._headers = {
-            "xi-api-key": api_key,
-            "Authorization": f"Bearer {api_key}",
-            "Accept": "application/json",
-        }
+        self._headers = {"xi-api-key": api_key, "Accept": "application/json"}
 
     def synthesize(self, text: str, voice_id: str, **kwargs) -> bytes:
         if not voice_id:
