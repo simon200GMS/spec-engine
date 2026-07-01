@@ -12,6 +12,8 @@ import logging
 import re
 from typing import Iterator
 
+from django.conf import settings
+
 from specs.llm import get_provider
 from specs.llm.base import LLMError
 
@@ -52,6 +54,47 @@ no placeholders, no "till Z" shorthands. Every line must be fully written out.""
 
 
 # ---------------------------------------------------------------------------
+# Streaming LLM call — keeps SSE connection alive during long generation
+# ---------------------------------------------------------------------------
+
+def _stream_complete(system: str, user: str) -> Iterator[dict]:
+    """Stream the LLM response, yielding ping events while waiting and returning
+    the full text as the last yielded dict: {"raw": "..."}."""
+    provider = get_provider()
+
+    # If Anthropic: use native streaming so we can forward tokens / heartbeats
+    if getattr(provider, "name", "") == "anthropic" and settings.ANTHROPIC_API_KEY:
+        try:
+            import anthropic
+        except ImportError:
+            raise LLMError("The 'anthropic' package is not installed.")
+
+        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+        chunks = []
+        try:
+            with client.messages.stream(
+                model=settings.ANTHROPIC_MODEL,
+                max_tokens=16000,
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                messages=[{"role": "user", "content": user}],
+            ) as stream:
+                for text in stream.text_stream:
+                    chunks.append(text)
+                    # Yield a ping every ~50 chunks to keep the SSE connection alive
+                    if len(chunks) % 50 == 0:
+                        yield {"ping": True}
+        except Exception as exc:
+            raise LLMError(f"Anthropic API call failed: {exc}") from exc
+
+        yield {"raw": "".join(chunks)}
+        return
+
+    # Fallback: blocking complete() for non-Anthropic providers
+    raw = provider.complete(system=system, user=user, max_tokens=16000)
+    yield {"raw": raw}
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -67,12 +110,12 @@ def generate_script_sa(voice_project, user) -> Iterator[dict]:
 
     yield {"step": "Calling AI to generate script…", "done": 2, "total": 4}
     try:
-        provider = get_provider()
-        raw = provider.complete(
-            system=SYSTEM,
-            user=_user_prompt(idea, spec_summary, game_structure),
-            max_tokens=16000,
-        )
+        raw = None
+        for event in _stream_complete(SYSTEM, _user_prompt(idea, spec_summary, game_structure)):
+            if "ping" in event:
+                yield event  # forward heartbeat to browser
+            elif "raw" in event:
+                raw = event["raw"]
     except LLMError as exc:
         yield {"error": str(exc)}
         return
@@ -82,7 +125,7 @@ def generate_script_sa(voice_project, user) -> Iterator[dict]:
 
     yield {"step": "Parsing and saving prompts…", "done": 3, "total": 4}
     try:
-        prompts = _parse_prompts(raw)
+        prompts = _parse_prompts(raw or "")
     except Exception as exc:
         yield {"error": f"Could not parse LLM response: {exc}"}
         return
@@ -96,31 +139,23 @@ def generate_script_sa(voice_project, user) -> Iterator[dict]:
 
 
 def generate_script(project, user) -> Iterator[dict]:
-    """Generate complete voice prompts for *project* and save them.
-
-    Yields progress dicts:
-      {"step": str, "done": int, "total": int}  — during generation
-      {"created": int, "skipped": int}           — final summary
-      {"error": str}                             — on failure
-    """
+    """Generate complete voice prompts for *project* and save them."""
     yield {"step": "Preparing product context…", "done": 0, "total": 4}
 
     idea = str(project.title or project.idea or "")
     spec_summary = _get_spec_summary(project)
 
     yield {"step": "Building game structure…", "done": 1, "total": 4}
-
     game_structure = _build_game_structure(project)
 
     yield {"step": "Calling AI to generate script…", "done": 2, "total": 4}
-
     try:
-        provider = get_provider()
-        raw = provider.complete(
-            system=SYSTEM,
-            user=_user_prompt(idea, spec_summary, game_structure),
-            max_tokens=16000,
-        )
+        raw = None
+        for event in _stream_complete(SYSTEM, _user_prompt(idea, spec_summary, game_structure)):
+            if "ping" in event:
+                yield event
+            elif "raw" in event:
+                raw = event["raw"]
     except LLMError as exc:
         yield {"error": str(exc)}
         return
@@ -129,9 +164,8 @@ def generate_script(project, user) -> Iterator[dict]:
         return
 
     yield {"step": "Parsing and saving prompts…", "done": 3, "total": 4}
-
     try:
-        prompts = _parse_prompts(raw)
+        prompts = _parse_prompts(raw or "")
     except Exception as exc:
         yield {"error": f"Could not parse LLM response: {exc}"}
         return
@@ -141,7 +175,6 @@ def generate_script(project, user) -> Iterator[dict]:
         return
 
     created, skipped = _save_prompts(project, prompts, user)
-
     yield {"step": "Done", "done": 4, "total": 4, "created": created, "skipped": skipped}
 
 
@@ -165,7 +198,16 @@ def _get_spec_summary(project) -> str:
 
 def _build_game_structure(project) -> str:
     """Use existing VoicePrompts as the structure skeleton, or a generic template."""
-    from .models import VoicePrompt
+    if project is None:
+        return """This is a children's educational toy with buttons for letters A-Z and numbers 0-9.
+Games likely include:
+- Phonics: speak each letter sound
+- Word association: "A is for Apple, A A Apple" through Z
+- Find the letter: "Can you find the letter A?" with correct/wrong responses
+- Spelling: "Can you spell CAT? c-a-t" with correct/wrong responses
+- Number recognition: speak each number 0-9
+- Songs: ABC song, phonics song
+Generate a complete, age-appropriate (3-7 years) voice script covering all these games."""
 
     existing = list(
         project.voice_prompts.order_by("order", "game", "category", "prompt_key")
@@ -182,7 +224,6 @@ def _build_game_structure(project) -> str:
             lines.append(f"  [{p['category']}] {p['prompt_key']}: {p['prompt_text']}")
         return "\n".join(lines)
 
-    # No existing prompts — use a generic educational toy template
     return """This is a children's educational toy with buttons for letters A-Z and numbers 0-9.
 Games likely include:
 - Phonics: speak each letter sound
@@ -195,8 +236,6 @@ Generate a complete, age-appropriate (3-7 years) voice script covering all these
 
 
 def _parse_prompts(raw: str) -> list[dict]:
-    logger.debug("LLM raw response: %s", raw[:500])
-
     # 1. Fenced ```json [...] ``` block
     fenced = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", raw, re.DOTALL)
     candidate = fenced.group(1) if fenced else None
@@ -222,8 +261,8 @@ def _parse_prompts(raw: str) -> list[dict]:
             except (json.JSONDecodeError, ValueError):
                 pass
 
+    # 4. Truncated response — grab from first [ to end and recover complete objects
     if candidate is None:
-        # Last resort: response may be a truncated fenced block — grab from first [ to end
         start = raw.find("[")
         if start != -1:
             candidate = raw[start:]
@@ -231,14 +270,13 @@ def _parse_prompts(raw: str) -> list[dict]:
             preview = repr(raw[:300])
             raise ValueError(f"No JSON array found in AI response. Raw (first 300 chars): {preview}")
 
-    # Try strict parse first; if truncated, recover complete objects via regex
+    # Try strict parse; fall back to recovering complete objects from truncated JSON
     try:
         data = json.loads(candidate)
         if not isinstance(data, list):
             raise ValueError("Expected a JSON array")
         return _validate_prompts(data)
     except json.JSONDecodeError:
-        # Truncated JSON — extract all complete {...} objects from the fragment
         objects = re.findall(r'\{[^{}]*\}', candidate, re.DOTALL)
         recovered = []
         for obj_str in objects:
@@ -271,7 +309,6 @@ def _validate_prompts(data: list) -> list[dict]:
 
 
 def _build_game_structure_sa(voice_project) -> str:
-    from .models import VoicePrompt
     existing = list(
         voice_project.prompts.order_by("order", "game", "category", "prompt_key")
         .values("game", "category", "prompt_key", "prompt_text")[:200]
