@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 # Prompts
 # ---------------------------------------------------------------------------
 
-SYSTEM = """You are an expert content writer for children's educational electronic toys.
-Your job is to generate complete, production-ready voice script lists for toy manufacturers.
+SYSTEM = """You are an expert voice script writer for children's educational electronic toys.
+Your job is to generate complete, production-ready voice prompt lists optimised for Text-to-Speech (TTS) synthesis.
 
 Output ONLY a JSON array of prompt objects. No prose, no markdown, no explanation.
 Each object must have exactly these keys:
@@ -34,11 +34,19 @@ Each object must have exactly these keys:
   prompt_text - the exact text to be spoken aloud by the TTS voice
   order       - integer, ascending within each game (start from 1 per game)
 
-Rules:
-- prompt_text must be natural spoken English, no special characters
-- Keep children's vocabulary — simple, clear, encouraging
-- Numbers should be written as words where spoken (e.g. "one" not "1") EXCEPT in the prompt_key
-- Make prompt_text sound warm and friendly for ages 3-7"""
+TTS writing rules — these shape how the voice sounds:
+- EXCITEMENT & ENERGY: Use exclamation marks for celebratory lines. "Amazing job!" reads more energetically than "Good job."
+  Use for: correct answers, encouragement, celebrations, game intros.
+- SLOW & CLEAR: Use commas and ellipses to create natural pauses for instructions and letter sounds.
+  "The letter... A." reads slower than "The letter A."
+  Use for: letter sounds, spelling out words, instructions, "find the letter" prompts.
+- EMPHASIS: Write a word in ALL CAPS to stress it. "That is CORRECT!" hits harder on the key word.
+  Use sparingly for maximum effect.
+- WARMTH: Write conversationally, as if a friendly teacher is speaking. Contractions help — "Let's find it!" not "Let us find it."
+- PACING: Break long sentences with commas. "Ready? Here we go!" reads with a natural pause between the two thoughts.
+- NUMBERS & LETTERS: Write numbers as words when spoken — "three" not "3". Spell letter sounds phonetically where needed — "The letter B says... buh."
+- NO special characters except: . , ! ? ... — these all guide TTS rhythm naturally.
+- Age target: 3 to 7 years old. Keep vocabulary simple, tone warm and encouraging."""
 
 
 def _user_prompt(product_idea: str, product_spec: str, game_structure: str) -> str:
