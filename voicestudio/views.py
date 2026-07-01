@@ -97,16 +97,17 @@ def studio(request, pk):
         "missing": missing,
         "voices": voices,
         # URL helpers for template
-        "url_settings":       f"/workspace/p/{pk}/voice/settings/",
-        "url_import":         f"/workspace/p/{pk}/voice/import/",
-        "url_clear":          f"/workspace/p/{pk}/voice/clear/",
-        "url_gen_all_stream": f"/workspace/p/{pk}/voice/generate/all/stream/",
-        "url_gen_script":     f"/workspace/p/{pk}/voice/generate/script/stream/",
+        "url_settings":          f"/workspace/p/{pk}/voice/settings/",
+        "url_import":            f"/workspace/p/{pk}/voice/import/",
+        "url_clear":             f"/workspace/p/{pk}/voice/clear/",
+        "url_gen_all_stream":    f"/workspace/p/{pk}/voice/generate/all/stream/",
+        "url_gen_script":        f"/workspace/p/{pk}/voice/generate/script/stream/",
         "url_gen_script_status": "",
-        "url_download_zip":   f"/workspace/p/{pk}/voice/download/zip/",
-        "url_list_voices":    f"/workspace/p/{pk}/voice/api/voices/",
-        "url_prompt_base":    f"/workspace/p/{pk}/voice/prompt/",
-        "url_audio_base":     f"/workspace/p/{pk}/voice/audio/",
+        "url_bulk_update":       "",
+        "url_download_zip":      f"/workspace/p/{pk}/voice/download/zip/",
+        "url_list_voices":       f"/workspace/p/{pk}/voice/api/voices/",
+        "url_prompt_base":       f"/workspace/p/{pk}/voice/prompt/",
+        "url_audio_base":        f"/workspace/p/{pk}/voice/audio/",
     })
     return render(request, "voicestudio/studio.html", ctx)
 
@@ -337,16 +338,17 @@ def sa_studio(request, vpk):
         "failed": failed,
         "missing": missing,
         "voices": voices,
-        "url_settings":       f"/workspace/voice/{vpk}/settings/",
-        "url_import":         f"/workspace/voice/{vpk}/import/",
-        "url_clear":          f"/workspace/voice/{vpk}/clear/",
-        "url_gen_all_stream": f"/workspace/voice/{vpk}/generate/all/stream/",
-        "url_gen_script":     f"/workspace/voice/{vpk}/generate/script/stream/",
+        "url_settings":          f"/workspace/voice/{vpk}/settings/",
+        "url_import":            f"/workspace/voice/{vpk}/import/",
+        "url_clear":             f"/workspace/voice/{vpk}/clear/",
+        "url_gen_all_stream":    f"/workspace/voice/{vpk}/generate/all/stream/",
+        "url_gen_script":        f"/workspace/voice/{vpk}/generate/script/stream/",
         "url_gen_script_status": f"/workspace/voice/{vpk}/generate/script/status/",
-        "url_download_zip":   f"/workspace/voice/{vpk}/download/zip/",
-        "url_list_voices":    f"/workspace/voice/{vpk}/api/voices/",
-        "url_prompt_base":    f"/workspace/voice/{vpk}/prompt/",
-        "url_audio_base":     f"/workspace/voice/{vpk}/audio/",
+        "url_bulk_update":       f"/workspace/voice/{vpk}/prompts/bulk-update/",
+        "url_download_zip":      f"/workspace/voice/{vpk}/download/zip/",
+        "url_list_voices":       f"/workspace/voice/{vpk}/api/voices/",
+        "url_prompt_base":       f"/workspace/voice/{vpk}/prompt/",
+        "url_audio_base":        f"/workspace/voice/{vpk}/audio/",
     }
     return render(request, "voicestudio/sa_studio.html", ctx)
 
@@ -440,6 +442,33 @@ def sa_generate_script_status(request, vpk):
     """Poll endpoint — returns current gen_status for the VoiceProject."""
     vp = get_object_or_404(VoiceProject, pk=vpk, created_by=request.user)
     return JsonResponse(vp.gen_status or {"state": "idle"})
+
+
+@require_POST
+@login_required
+def sa_bulk_update_prompts(request, vpk):
+    """Accept JSON body [{id, prompt_text}, ...] and bulk-update prompt texts."""
+    vp = get_object_or_404(VoiceProject, pk=vpk, created_by=request.user)
+    try:
+        updates = json.loads(request.body)
+    except (json.JSONDecodeError, ValueError):
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+    if not isinstance(updates, list):
+        return JsonResponse({"error": "Expected a list"}, status=400)
+
+    ids = [int(u["id"]) for u in updates if "id" in u]
+    prompts_map = {p.pk: p for p in VoicePrompt.objects.filter(pk__in=ids, voice_project=vp)}
+    to_save = []
+    for u in updates:
+        p = prompts_map.get(int(u.get("id", 0)))
+        if p is None:
+            continue
+        text = str(u.get("prompt_text", "")).strip()
+        if text:
+            p.prompt_text = text
+            to_save.append(p)
+    VoicePrompt.objects.bulk_update(to_save, ["prompt_text"])
+    return JsonResponse({"updated": len(to_save)})
 
 
 @require_POST

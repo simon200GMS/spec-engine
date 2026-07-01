@@ -31,6 +31,7 @@ urlpatterns = [
     path("voice/<int:vpk>/generate/all/stream/",                views.sa_generate_all_stream,  name="sa_generate_all_stream"),
     path("voice/<int:vpk>/generate/script/stream/",             views.sa_generate_script_stream, name="sa_generate_script_stream"),
     path("voice/<int:vpk>/generate/script/status/",             views.sa_generate_script_status, name="sa_generate_script_status"),
+    path("voice/<int:vpk>/prompts/bulk-update/",                views.sa_bulk_update_prompts,    name="sa_bulk_update_prompts"),
     path("voice/<int:vpk>/prompt/<int:prompt_id>/generate/",    views.sa_generate_single,      name="sa_generate_single"),
     path("voice/<int:vpk>/prompt/<int:prompt_id>/update/",      views.sa_update_prompt,        name="sa_update_prompt"),
     path("voice/<int:vpk>/prompt/<int:prompt_id>/delete/",      views.sa_delete_prompt,        name="sa_delete_prompt"),

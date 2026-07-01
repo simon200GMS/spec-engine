@@ -147,10 +147,30 @@ input[type=range] { accent-color:#3b82f6; width:100%; }
   <button class="btn btn-outline btn-sm" id="btn-regen-all" onclick="startGenerateAll(false)">
     ↻ Re-generate All ({{ total }})
   </button>
+  <button class="btn btn-outline btn-sm" onclick="openBulkEdit()">✏ Bulk Edit</button>
   {% if generated > 0 %}
   <a href="{{ url_download_zip }}" class="btn btn-primary btn-sm">⬇ Download ZIP</a>
   {% endif %}
   {% endif %}
+</div>
+
+<!-- ── Bulk Edit Modal ───────────────────────────────────────────────────── -->
+<div id="bulk-edit-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:1000;overflow-y:auto;padding:24px;">
+  <div style="background:#1e293b;border-radius:12px;max-width:860px;margin:0 auto;padding:28px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+      <h3 style="margin:0;">✏ Bulk Edit Prompts</h3>
+      <button onclick="closeBulkEdit()" class="btn btn-outline btn-sm">✕ Close</button>
+    </div>
+    <p style="color:#94a3b8;font-size:.83rem;margin-bottom:18px;">
+      Each line shows <code>prompt_key: prompt text</code>. Edit the text after the colon. Don't change the key part. Click <strong>Save All</strong> when done.
+    </p>
+    <div id="bulk-edit-groups"></div>
+    <div style="margin-top:18px;display:flex;gap:10px;align-items:center;">
+      <button class="btn btn-primary" onclick="saveBulkEdit()">💾 Save All Changes</button>
+      <button class="btn btn-outline" onclick="closeBulkEdit()">Cancel</button>
+      <span id="bulk-save-status" style="font-size:.83rem;color:#94a3b8;"></span>
+    </div>
+  </div>
 </div>
 
 <!-- AI Script Progress -->
@@ -628,6 +648,106 @@ function startGenerateScript() {
       btn.disabled = false;
     });
 }
+
+// ── Bulk Edit ────────────────────────────────────────────────────────────────
+const BULK_UPDATE_URL = "{{ url_bulk_update }}";
+
+function openBulkEdit() {
+  if (!BULK_UPDATE_URL) { alert('Bulk edit is not available for this project type.'); return; }
+  const modal = document.getElementById('bulk-edit-modal');
+  const container = document.getElementById('bulk-edit-groups');
+  container.innerHTML = '';
+
+  // Walk game groups (.vs-group), then rows inside each group
+  document.querySelectorAll('.vs-group').forEach(group => {
+    const gameTitle = group.querySelector('.vs-group-head h4')?.textContent?.trim() || 'Game';
+
+    const section = document.createElement('div');
+    section.style.cssText = 'margin-bottom:24px;';
+    const heading = document.createElement('div');
+    heading.style.cssText = 'font-size:.78rem;font-weight:700;color:#3b82f6;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;';
+    heading.textContent = gameTitle;
+    section.appendChild(heading);
+
+    group.querySelectorAll('tr[id^="row-"]').forEach(row => {
+      const promptId = row.id.replace('row-', '');
+      const key = row.querySelector('.prompt-key')?.textContent?.trim() || '';
+      // Get full text from the edit button's data attribute (not truncated)
+      const editBtn = row.querySelector('.vs-edit-btn');
+      const text = editBtn ? editBtn.dataset.promptText : (row.querySelector('.prompt-text')?.textContent?.trim() || '');
+
+      const rowEl = document.createElement('div');
+      rowEl.style.cssText = 'display:grid;grid-template-columns:170px 1fr;gap:8px;align-items:start;margin-bottom:8px;';
+      const keyEl = document.createElement('div');
+      keyEl.style.cssText = 'font-size:.73rem;color:#94a3b8;padding-top:7px;word-break:break-all;line-height:1.4;';
+      keyEl.textContent = key;
+      const ta = document.createElement('textarea');
+      ta.dataset.promptId = promptId;
+      ta.rows = 2;
+      ta.style.cssText = 'width:100%;background:#0f172a;border:1px solid #334155;border-radius:6px;padding:6px 8px;color:#e2e8f0;font-size:.82rem;resize:vertical;font-family:inherit;';
+      ta.value = text;
+      rowEl.appendChild(keyEl);
+      rowEl.appendChild(ta);
+      section.appendChild(rowEl);
+    });
+
+    if (section.querySelectorAll('textarea').length > 0) {
+      container.appendChild(section);
+    }
+  });
+
+  if (container.children.length === 0) {
+    container.innerHTML = '<p style="color:#94a3b8;">No prompts found. Generate or import prompts first.</p>';
+  }
+
+  modal.style.display = 'block';
+  document.body.style.overflow = 'hidden';
+}
+
+function closeBulkEdit() {
+  document.getElementById('bulk-edit-modal').style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+function saveBulkEdit() {
+  const status = document.getElementById('bulk-save-status');
+  const textareas = document.querySelectorAll('#bulk-edit-groups textarea[data-prompt-id]');
+  const updates = [];
+  textareas.forEach(ta => {
+    const text = ta.value.trim();
+    if (text) updates.push({ id: parseInt(ta.dataset.promptId), prompt_text: text });
+  });
+  if (!updates.length) { status.textContent = 'Nothing to save.'; return; }
+
+  status.textContent = 'Saving…';
+  const csrfToken = document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
+  fetch(BULK_UPDATE_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify(updates),
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.updated !== undefined) {
+      status.textContent = '✓ Saved ' + data.updated + ' prompts.';
+      // Update visible text in the table without reloading
+      textareas.forEach(ta => {
+        const row = document.getElementById('row-' + ta.dataset.promptId);
+        if (!row) return;
+        const textEl = row.querySelector('.prompt-text');
+        if (textEl) textEl.textContent = ta.value.trim().substring(0, 80) + (ta.value.trim().length > 80 ? '…' : '');
+      });
+      setTimeout(closeBulkEdit, 1200);
+    } else {
+      status.textContent = '✗ Error: ' + (data.error || 'Unknown');
+    }
+  })
+  .catch(() => { status.textContent = '✗ Network error — please try again.'; });
+}
+
+document.getElementById('bulk-edit-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeBulkEdit();
+});
 
 function startGenerateAll(onlyMissing = true) {
   const prog = document.getElementById('gen-progress');
