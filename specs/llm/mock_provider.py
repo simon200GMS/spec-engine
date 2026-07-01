@@ -27,9 +27,27 @@ class MockProvider(LLMProvider):
     def model_name(self) -> str:
         return "mock-template-v1"
 
-    # complete() is unused by the mock, but the interface requires it.
     def complete(self, *, system: str, user: str, max_tokens: int = 4096) -> str:
-        return "{}"
+        """Return a minimal valid voice-prompt JSON array for offline testing."""
+        import json as _json
+        games = [
+            ("Phonics Alphabet", "Letters"),
+            ("Word Association", "Words"),
+            ("Number Recognition", "Numbers"),
+        ]
+        prompts = []
+        order = 1
+        for game, category in games:
+            for letter in "ABCDE":
+                prompts.append({
+                    "game": game,
+                    "category": category,
+                    "prompt_key": f"{game.lower().replace(' ', '_')}_{letter.lower()}",
+                    "prompt_text": f"The letter {letter}. {letter} says its sound.",
+                    "order": order,
+                })
+                order += 1
+        return _json.dumps(prompts)
 
     def answer(self, *, system: str, user: str, max_tokens: int = 1500) -> str:
         """Offline, intent-aware engineering guidance for the assistant."""

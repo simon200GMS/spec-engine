@@ -195,15 +195,32 @@ Generate a complete, age-appropriate (3-7 years) voice script covering all these
 
 
 def _parse_prompts(raw: str) -> list[dict]:
-    # Strip fenced code block
+    logger.debug("LLM raw response: %s", raw[:500])
+
+    # 1. Fenced ```json [...] ``` block
     fenced = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", raw, re.DOTALL)
     candidate = fenced.group(1) if fenced else None
 
+    # 2. Bare [...] array anywhere in the text
     if candidate is None:
         start = raw.find("[")
         end = raw.rfind("]")
         if start != -1 and end != -1 and end > start:
             candidate = raw[start: end + 1]
+
+    # 3. JSON object wrapping the array — e.g. {"prompts": [...]}
+    if candidate is None:
+        obj_start = raw.find("{")
+        obj_end = raw.rfind("}")
+        if obj_start != -1 and obj_end != -1 and obj_end > obj_start:
+            try:
+                obj = json.loads(raw[obj_start: obj_end + 1])
+                if isinstance(obj, dict):
+                    for v in obj.values():
+                        if isinstance(v, list):
+                            return _validate_prompts(v)
+            except (json.JSONDecodeError, ValueError):
+                pass
 
     if candidate is None:
         raise ValueError("No JSON array found in AI response")
@@ -211,7 +228,10 @@ def _parse_prompts(raw: str) -> list[dict]:
     data = json.loads(candidate)
     if not isinstance(data, list):
         raise ValueError("Expected a JSON array")
+    return _validate_prompts(data)
 
+
+def _validate_prompts(data: list) -> list[dict]:
     required = {"game", "category", "prompt_key", "prompt_text", "order"}
     result = []
     for item in data:
