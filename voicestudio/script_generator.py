@@ -81,8 +81,8 @@ def _stream_complete(system: str, user: str) -> Iterator[dict]:
                 for text in stream.text_stream:
                     chunks.append(text)
                     # Yield a ping every ~50 chunks to keep the SSE connection alive
-                    if len(chunks) % 50 == 0:
-                        yield {"ping": True}
+                    if len(chunks) % 10 == 0:
+                        yield {"ping": True, "tokens": len(chunks)}
         except Exception as exc:
             raise LLMError(f"Anthropic API call failed: {exc}") from exc
 

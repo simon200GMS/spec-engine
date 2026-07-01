@@ -545,6 +545,7 @@ function startGenerateScript() {
     const data = JSON.parse(e.data);
     if (data.done === true) { es.close(); label.textContent = 'Script generated — reloading…'; fill.style.width = '100%'; btn.disabled = false; setTimeout(() => window.location.reload(), 800); return; }
     if (data.error) { es.close(); label.textContent = '✗ Error: ' + data.error; fill.style.width = '100%'; btn.disabled = false; const l = document.createElement('div'); l.className = 'gap-log-line fail'; l.textContent = data.error; log.appendChild(l); return; }
+    if (data.ping) { label.textContent = 'AI writing script… (' + (data.tokens || '…') + ' tokens so far)'; return; }
     if (data.step) {
       const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
       fill.style.width = pct + '%'; label.textContent = data.step;
