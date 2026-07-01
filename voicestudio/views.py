@@ -81,7 +81,7 @@ def studio(request, pk):
 
     voices = []
     try:
-        provider = get_provider(vs.provider)
+        provider = get_provider(vs.provider, api_key=vs.api_key)
         voices = provider.list_voices()
     except Exception as exc:
         logger.warning("Could not list voices: %s", exc)
@@ -317,7 +317,7 @@ def sa_studio(request, vpk):
 
     voices = []
     try:
-        provider = get_provider(vs.provider)
+        provider = get_provider(vs.provider, api_key=vs.api_key)
         voices = provider.list_voices()
     except Exception as exc:
         logger.warning("Could not list voices: %s", exc)
