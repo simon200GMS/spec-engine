@@ -223,7 +223,8 @@ def _parse_prompts(raw: str) -> list[dict]:
                 pass
 
     if candidate is None:
-        raise ValueError("No JSON array found in AI response")
+        preview = repr(raw[:300])
+        raise ValueError(f"No JSON array found in AI response. Raw (first 300 chars): {preview}")
 
     data = json.loads(candidate)
     if not isinstance(data, list):
