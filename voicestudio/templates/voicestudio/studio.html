@@ -80,6 +80,10 @@
 .edit-modal textarea { width:100%; box-sizing:border-box; background:#1e293b; border:1px solid #334155; border-radius:6px; padding:10px; color:#e2e8f0; font-size:.85rem; line-height:1.5; min-height:90px; resize:vertical; }
 .edit-modal .modal-footer { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
 
+/* AI script progress */
+.gen-script-progress { display:none; background:#0f172a; border:1px solid #7c3aed; border-radius:8px; padding:14px 18px; margin-bottom:16px; }
+.gen-script-progress.active { display:block; }
+
 /* Generate-all progress */
 .gen-all-progress { display:none; background:#0f172a; border:1px solid #1e293b; border-radius:8px; padding:14px 18px; margin-bottom:16px; }
 .gen-all-progress.active { display:block; }
@@ -139,6 +143,9 @@ input[type=range] { accent-color:#3b82f6; width:100%; }
 <!-- Toolbar -->
 <div class="vs-toolbar">
   <h2>🎙 Voice Studio</h2>
+  <button class="btn btn-violet btn-sm" id="btn-gen-script" onclick="startGenerateScript()">
+    ✨ Generate Script with AI
+  </button>
   {% if total > 0 %}
   <button class="btn btn-success btn-sm" id="btn-gen-all" onclick="startGenerateAll()">
     ▶ Generate All Missing ({{ missing }})
@@ -150,6 +157,17 @@ input[type=range] { accent-color:#3b82f6; width:100%; }
   <a href="{% url 'voicestudio:download_zip' project.pk %}" class="btn btn-primary btn-sm">⬇ Download ZIP</a>
   {% endif %}
   {% endif %}
+</div>
+
+<!-- AI Script Progress -->
+<div class="gen-script-progress" id="gen-script-progress">
+  <div class="gap-header">
+    <div class="gap-spinner"></div>
+    <div class="gap-label" id="gsp-label">Starting AI script generation…</div>
+    <div class="gap-count" id="gsp-count"></div>
+  </div>
+  <div class="gap-track"><div class="gap-fill" id="gsp-fill" style="width:0%"></div></div>
+  <div class="gap-log" id="gsp-log"></div>
 </div>
 
 <!-- Stats -->
@@ -576,6 +594,77 @@ document.querySelectorAll('form[data-gen-title]').forEach(form => {
     ov.style.display = 'flex';
   });
 });
+
+/* ── AI Script Generator SSE ────────────────────────────────────────────── */
+function startGenerateScript() {
+  const prog  = document.getElementById('gen-script-progress');
+  const fill  = document.getElementById('gsp-fill');
+  const label = document.getElementById('gsp-label');
+  const count = document.getElementById('gsp-count');
+  const log   = document.getElementById('gsp-log');
+  const btn   = document.getElementById('btn-gen-script');
+
+  prog.classList.add('active');
+  fill.style.width = '0%';
+  label.textContent = 'Connecting to AI…';
+  count.textContent = '';
+  log.innerHTML = '';
+  btn.disabled = true;
+
+  const url = "{% url 'voicestudio:generate_script_stream' project.pk %}";
+  const es = new EventSource(url);
+
+  es.onmessage = function(e) {
+    const data = JSON.parse(e.data);
+
+    if (data.done === true) {
+      es.close();
+      label.textContent = 'Script generated — reloading…';
+      fill.style.width = '100%';
+      btn.disabled = false;
+      setTimeout(() => window.location.reload(), 800);
+      return;
+    }
+
+    if (data.error) {
+      es.close();
+      label.textContent = '✗ Error: ' + data.error;
+      fill.style.width = '100%';
+      btn.disabled = false;
+      const line = document.createElement('div');
+      line.className = 'gap-log-line fail';
+      line.textContent = data.error;
+      log.appendChild(line);
+      return;
+    }
+
+    if (data.step) {
+      const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
+      fill.style.width = pct + '%';
+      label.textContent = data.step;
+      if (data.created !== undefined) {
+        count.textContent = data.created + ' prompts created';
+        const line = document.createElement('div');
+        line.className = 'gap-log-line ok';
+        line.textContent = '✓ Created ' + data.created + ' prompts' + (data.skipped > 0 ? ', skipped ' + data.skipped + ' (already exist)' : '');
+        log.appendChild(line);
+      } else {
+        count.textContent = data.done + ' / ' + data.total;
+      }
+      const line = document.createElement('div');
+      line.className = 'gap-log-line';
+      line.textContent = data.step;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+    }
+  };
+
+  es.onerror = function() {
+    es.close();
+    label.textContent = 'Connection lost — please try again.';
+    btn.disabled = false;
+  };
+}
 
 /* ── Generate-All SSE ───────────────────────────────────────────────────── */
 function startGenerateAll(onlyMissing = true) {

@@ -17,4 +17,5 @@ urlpatterns = [
     path("p/<int:pk>/voice/audio/<int:audio_id>/download/",views.download_audio,       name="download_audio"),
     path("p/<int:pk>/voice/download/zip/",                 views.download_zip,         name="download_zip"),
     path("p/<int:pk>/voice/api/voices/",                   views.list_voices_api,      name="list_voices_api"),
+    path("p/<int:pk>/voice/generate/script/stream/",       views.generate_script_stream, name="generate_script_stream"),
 ]

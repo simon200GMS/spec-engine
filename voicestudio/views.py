@@ -15,7 +15,7 @@ from accounts.permissions import role_required
 from engineering import services as eng_services
 from specs.models import Product
 
-from . import services
+from . import script_generator, services
 from .models import VoiceAudio, VoicePrompt, VoiceSettings
 from .tts import TTSError, get_provider
 
@@ -321,6 +321,32 @@ def list_voices_api(request, pk):
         return JsonResponse({"voices": voices})
     except TTSError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+
+
+# ---------------------------------------------------------------------------
+# AI Script Generator SSE stream
+# ---------------------------------------------------------------------------
+
+@role_required(*WORKSPACE)
+def generate_script_stream(request, pk):
+    """SSE endpoint — calls LLM to generate a complete voice script and streams progress."""
+    project = _get_project(request.user, pk)
+    if not eng_services.can_edit(request.user, project):
+        raise PermissionDenied
+
+    def event_stream():
+        try:
+            for progress in script_generator.generate_script(project, request.user):
+                yield f"data: {json.dumps(progress)}\n\n"
+        except Exception as exc:
+            logger.exception("generate_script_stream error for project %s", pk)
+            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+        yield "data: {\"done\": true}\n\n"
+
+    resp = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+    resp["Cache-Control"] = "no-cache"
+    resp["X-Accel-Buffering"] = "no"
+    return resp
 
 
 def _safe_filename(s: str) -> str:
