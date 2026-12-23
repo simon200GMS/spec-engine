@@ -100,3 +100,10 @@ def money(value, currency="USD") -> str:
     symbol = {"USD": "$", "EUR": "€", "GBP": "£"}.get(currency, "")
     sep = f"{symbol}{amount:,.2f}"
     return sep if symbol else f"{amount:,.2f} {currency}"
+
+
+@register.simple_tag(takes_context=True)
+def can_delete(context, product):
+    from accounts.permissions import can_delete_product
+
+    return can_delete_product(context["request"].user, product)

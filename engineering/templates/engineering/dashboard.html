@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load spec_extras %}
 {% block title %}Dashboard · Engineering Workspace{% endblock %}
 
 {% block content %}
@@ -42,7 +43,15 @@
         </div>
         <div class="foot">
           <span class="meta">Created {{ r.project.created_at|date:"M j, Y" }}</span>
-          <a class="btn secondary" href="{% url 'engineering:review' r.project.pk %}">Open</a>
+          <span style="display:flex;gap:8px;">
+            {% can_delete r.project as can_del %}
+            {% if can_del %}
+              <button type="button" class="btn danger"
+                      data-delete-url="{% url 'specs:delete_product' r.project.pk %}"
+                      data-delete-name="{{ r.project.title|default:r.project }}">Delete</button>
+            {% endif %}
+            <a class="btn secondary" href="{% url 'engineering:review' r.project.pk %}">Open</a>
+          </span>
         </div>
       </div>
     {% endfor %}

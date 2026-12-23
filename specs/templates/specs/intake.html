@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load spec_extras %}
 
 {% block title %}{{ product }} &middot; Intake{% endblock %}
 
@@ -67,11 +68,12 @@
           <button class="btn secondary" type="submit">Regenerate questions</button>
         </form>
         <span class="grow"></span>
-        <form method="post" action="{% url 'specs:delete_product' product.pk %}"
-              onsubmit="return confirm('Delete this product and its questions?');">
-          {% csrf_token %}
-          <button class="btn danger" type="submit">Delete</button>
-        </form>
+        {% can_delete product as can_del %}
+        {% if can_del %}
+        <button type="button" class="btn danger"
+                data-delete-url="{% url 'specs:delete_product' product.pk %}"
+                data-delete-name="{{ product.title|default:product }}">Delete</button>
+        {% endif %}
       </div>
     </div>
   {% endif %}

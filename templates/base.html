@@ -70,5 +70,78 @@
       </main>
     </div>
   </div>
+
+  {% if user.is_authenticated %}
+  <div id="del-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="del-title">
+    <form id="del-form" method="post" class="modal">
+      {% csrf_token %}
+      <input type="hidden" name="confirm" id="del-confirm-value">
+
+      <div id="del-step1">
+        <div class="step-tag">Step 1 of 2</div>
+        <h3 id="del-title">Delete this project?</h3>
+        <p><strong id="del-name"></strong> and everything attached to it will be permanently removed:</p>
+        <ul>
+          <li>Specification, BOM, components and design concepts</li>
+          <li>Tasks, files, firmware and PCB data</li>
+          <li>RFQs, quotes, DFM reviews and lifecycle records</li>
+          <li>Voice Studio prompts and generated audio</li>
+        </ul>
+        <p style="margin:0;"><strong>This cannot be undone.</strong></p>
+        <div class="modal-actions">
+          <button type="button" class="btn secondary" data-del-cancel>Cancel</button>
+          <button type="button" class="btn danger" id="del-continue">Continue</button>
+        </div>
+      </div>
+
+      <div id="del-step2" hidden>
+        <div class="step-tag">Step 2 of 2</div>
+        <h3>Confirm deletion</h3>
+        <p>Type <strong>DELETE</strong> to confirm.</p>
+        <input type="text" id="del-input" autocomplete="off" spellcheck="false" placeholder="DELETE">
+        <div class="modal-actions">
+          <button type="button" class="btn secondary" data-del-cancel>Cancel</button>
+          <button type="submit" class="btn danger-solid" id="del-submit" disabled>Delete permanently</button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <script>
+  (function () {
+    var modal = document.getElementById('del-modal');
+    if (!modal) return;
+    var form = document.getElementById('del-form');
+    var s1 = document.getElementById('del-step1'), s2 = document.getElementById('del-step2');
+    var input = document.getElementById('del-input'), submit = document.getElementById('del-submit');
+    var hidden = document.getElementById('del-confirm-value');
+
+    function close() { modal.hidden = true; }
+    function open(btn) {
+      form.action = btn.dataset.deleteUrl;
+      document.getElementById('del-name').textContent = btn.dataset.deleteName || 'This project';
+      s1.hidden = false; s2.hidden = true;
+      input.value = ''; submit.disabled = true; hidden.value = '';
+      modal.hidden = false;
+    }
+
+    document.addEventListener('click', function (e) {
+      var trigger = e.target.closest('[data-delete-url]');
+      if (trigger) { e.preventDefault(); open(trigger); return; }
+      if (e.target.closest('[data-del-cancel]') || e.target === modal) close();
+    });
+    document.getElementById('del-continue').addEventListener('click', function () {
+      s1.hidden = true; s2.hidden = false; input.focus();
+    });
+    input.addEventListener('input', function () {
+      submit.disabled = input.value.trim() !== 'DELETE';
+    });
+    form.addEventListener('submit', function (e) {
+      if (input.value.trim() !== 'DELETE') { e.preventDefault(); return; }
+      hidden.value = 'DELETE';
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  })();
+  </script>
+  {% endif %}
 </body>
 </html>

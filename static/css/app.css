@@ -359,3 +359,16 @@ table.data tfoot td { font-weight:700; border-top: 2px solid var(--ink); }
   .mobile-bar .brand { font-size: 16px; }
   .hamburger { font-size: 22px; cursor: pointer; line-height: 1; }
 }
+
+/* Two-step delete confirmation modal */
+.modal-backdrop { position:fixed; inset:0; background:rgba(16,24,40,.55); display:flex; align-items:center; justify-content:center; z-index:1000; padding:16px; }
+.modal-backdrop[hidden] { display:none; }
+.modal { background:var(--surface); border-radius:var(--radius); box-shadow:0 20px 50px rgba(16,24,40,.3); width:100%; max-width:460px; padding:24px; }
+.modal h3 { margin:0 0 8px; }
+.modal p { margin:0 0 12px; color:var(--muted); font-size:14px; }
+.modal ul { margin:0 0 14px; padding-left:20px; color:var(--muted); font-size:13.5px; }
+.modal input[type=text] { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; letter-spacing:1px; }
+.modal-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:18px; }
+.btn.danger-solid { background:var(--danger); color:#fff; border-color:var(--danger); }
+.btn.danger-solid:hover { background:#a23024; }
+.step-tag { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:var(--danger); margin-bottom:6px; }

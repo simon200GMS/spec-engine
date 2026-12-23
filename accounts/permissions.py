@@ -20,6 +20,16 @@ def get_profile(user) -> Profile | None:
     return profile
 
 
+def can_delete_product(user, product) -> bool:
+    """Only the product's owner, managers/PMs, and admins may delete a project."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser or product.owner_id == user.id:
+        return True
+    profile = get_profile(user)
+    return bool(profile and profile.can_manage)
+
+
 def role_required(*predicates):
     """View decorator: require login and that one of the named profile predicates
     (e.g. "can_engineer", "can_manage", "is_admin") is True.

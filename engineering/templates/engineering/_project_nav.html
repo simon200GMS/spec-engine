@@ -1,4 +1,13 @@
-<p class="no-print"><a href="{% url 'engineering:dashboard' %}">&larr; Dashboard</a></p>
+{% load spec_extras %}
+<p class="no-print" style="display:flex;justify-content:space-between;align-items:center;">
+  <a href="{% url 'engineering:dashboard' %}">&larr; Dashboard</a>
+  {% can_delete project as can_del %}
+  {% if can_del %}
+    <button type="button" class="btn danger sm"
+            data-delete-url="{% url 'specs:delete_product' project.pk %}"
+            data-delete-name="{{ project.title|default:project }}">Delete project</button>
+  {% endif %}
+</p>
 <div class="proj-head">
   <div>
     <h1>{{ project.title|default:project }}</h1>

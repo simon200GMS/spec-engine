@@ -10,8 +10,11 @@ Workflow:
 from __future__ import annotations
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
+
+from accounts.permissions import can_delete_product
 
 from .forms import ProductIdeaForm
 from .llm import LLMError
@@ -130,6 +133,12 @@ def spec_detail(request, pk):
 @require_POST
 def delete_product(request, pk):
     product = get_object_or_404(Product, pk=pk)
+    if not can_delete_product(request.user, product):
+        raise PermissionDenied("You don't have permission to delete this project.")
+    if request.POST.get("confirm", "").strip() != "DELETE":
+        messages.error(request, "Deletion not confirmed — nothing was deleted.")
+        return redirect(request.META.get("HTTP_REFERER") or "root")
+    name = product.title or "Project"
     product.delete()
-    messages.success(request, "Product deleted.")
-    return redirect("specs:home")
+    messages.success(request, f"“{name}” and all its data were permanently deleted.")
+    return redirect("root")
