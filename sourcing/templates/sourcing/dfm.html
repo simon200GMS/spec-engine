@@ -19,6 +19,29 @@
         <p class="meta">{{ review.open_findings }} open finding{{ review.open_findings|pluralize }} ·
           requested {{ review.created_at|date:"M j" }}</p>
 
+        {% if review.notes %}
+          <div style="margin:8px 0;padding:8px 10px;background:var(--bg-subtle,#f8fafc);border-radius:6px;font-size:13px;">
+            <strong>Notes:</strong> {{ review.notes|linebreaksbr }}
+          </div>
+        {% endif %}
+        {% if review.attachment_name %}
+          <p style="margin:6px 0;font-size:13px;">
+            📎 <a href="{% url 'sourcing:dfm_download_attachment' project.pk review.id %}">{{ review.attachment_name }}</a>
+          </p>
+        {% endif %}
+
+        {% if can_request or is_vendor %}
+          <details style="margin:8px 0 12px;">
+            <summary class="meta" style="cursor:pointer;">✎ Edit notes / attach file</summary>
+            <form method="post" enctype="multipart/form-data" action="{% url 'sourcing:dfm_update_review' project.pk review.id %}" style="margin-top:8px;">
+              {% csrf_token %}
+              <div class="form-row"><textarea class="field" name="notes" rows="2" placeholder="Tooling, draft angle, resin, or DFM review notes…">{{ review.notes }}</textarea></div>
+              <div class="form-row"><input class="field" type="file" name="attachment"></div>
+              <button class="btn secondary sm" type="submit">Save notes &amp; attachment</button>
+            </form>
+          </details>
+        {% endif %}
+
         {% for f in review.findings.all %}
           <div class="comment">
             <span class="prio {% if f.severity == 'blocker' or f.severity == 'major' %}must{% elif f.severity == 'minor' %}should{% else %}could{% endif %}">{{ f.get_severity_display }}</span>
@@ -45,7 +68,7 @@
                   {% for v, label in severities %}<option value="{{ v }}">{{ label }}</option>{% endfor %}
                 </select>
               </div>
-              <div class="form-row"><input class="field" name="category" placeholder="Category (e.g. tooling, tolerances)"></div>
+              <div class="form-row"><input class="field" name="category" placeholder="Category (e.g. tooling, draft angles, tolerances)"></div>
               <div class="form-row"><textarea class="field" name="description" rows="2" placeholder="What's the manufacturability issue?" required></textarea></div>
               <div class="form-row"><textarea class="field" name="recommendation" rows="2" placeholder="Recommendation (optional)"></textarea></div>
               <button class="btn" type="submit">Add finding</button>
@@ -62,16 +85,75 @@
     {% if can_request %}
     <div class="card">
       <h3>Request DFM review</h3>
-      <form method="post" action="{% url 'sourcing:dfm_request' project.pk %}">
+      <form method="post" enctype="multipart/form-data" action="{% url 'sourcing:dfm_request' project.pk %}">
         {% csrf_token %}
         <div class="form-row">
-          <label>Manufacturer</label>
+          <label>Manufacturer / Supplier</label>
           <select name="manufacturer" class="field">
-            {% for m in manufacturers %}<option value="{{ m.id }}">{{ m.name }}</option>{% empty %}<option value="">(none seeded)</option>{% endfor %}
+            {% for m in manufacturers %}<option value="{{ m.id }}">{{ m.name }}{% if m.country %} ({{ m.country }}){% endif %}</option>{% empty %}<option value="">(add one below)</option>{% endfor %}
           </select>
+        </div>
+        <div class="form-row">
+          <label>Review notes</label>
+          <textarea class="field" name="notes" rows="2" placeholder="e.g. Review 1.5° draft angles, O-ring gland, and 6-cavity mold quote"></textarea>
+        </div>
+        <div class="form-row">
+          <label>Attach CAD / drawing / spec (optional)</label>
+          <input class="field" type="file" name="attachment">
         </div>
         <button class="btn" type="submit">Request review</button>
       </form>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h3>Manufacturers &amp; Suppliers</h3>
+      <p class="help" style="margin-bottom:10px;">Add your own injection molders, factories, packaging, or chemical suppliers.</p>
+      {% for m in manufacturers %}
+        <details style="border-bottom:1px solid var(--border,#e5e7eb);padding:6px 0;">
+          <summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;">
+            <span><strong>{{ m.name }}</strong> <span class="meta">{{ m.country }}</span></span>
+            <span class="meta" style="font-size:11px;">{{ m.get_kind_display }}</span>
+          </summary>
+          <form method="post" action="{% url 'sourcing:manufacturer_update' project.pk m.id %}" style="margin-top:8px;">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <div class="form-row"><input class="field sm" name="name" value="{{ m.name }}" required></div>
+            <div class="form-row"><input class="field sm" name="country" value="{{ m.country }}" placeholder="Country"></div>
+            <div class="form-row"><input class="field sm" name="website" value="{{ m.website }}" placeholder="https://…"></div>
+            <div class="form-row"><input class="field sm" name="contact" value="{{ m.metadata.contact|default:'' }}" placeholder="Contact email / phone"></div>
+            <div class="form-row"><input class="field sm" name="specialty" value="{{ m.metadata.specialty|default:'' }}" placeholder="Specialty (e.g. Tritan molding, O-rings)"></div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn secondary sm" type="submit">Save</button>
+            </div>
+          </form>
+          <form method="post" action="{% url 'sourcing:manufacturer_delete' project.pk m.id %}" style="margin-top:6px;" onsubmit="return confirm('Remove {{ m.name|escapejs }}?');">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <button class="btn ghost sm" style="color:#b91c1c;" type="submit">Remove</button>
+          </form>
+        </details>
+      {% empty %}
+        <p class="meta">No manufacturers added yet.</p>
+      {% endfor %}
+
+      <details style="margin-top:12px;">
+        <summary class="btn secondary sm" style="display:inline-block;">+ Add Manufacturer / Supplier</summary>
+        <form method="post" action="{% url 'sourcing:manufacturer_create' project.pk %}" style="margin-top:10px;">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.path }}">
+          <div class="form-row"><input class="field" name="name" placeholder="Company name (e.g. Dongguan Tritan Molding)" required></div>
+          <div class="form-row">
+            <select name="kind" class="field">
+              {% for v, label in org_kinds %}<option value="{{ v }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-row"><input class="field" name="country" placeholder="Country (e.g. China, USA)"></div>
+          <div class="form-row"><input class="field" name="website" placeholder="Website (optional)"></div>
+          <div class="form-row"><input class="field" name="contact" placeholder="Contact name / email"></div>
+          <div class="form-row"><input class="field" name="specialty" placeholder="Specialty (injection molding, packaging, formula…)"></div>
+          <button class="btn" type="submit">Add supplier</button>
+        </form>
+      </details>
     </div>
     {% endif %}
   </div>

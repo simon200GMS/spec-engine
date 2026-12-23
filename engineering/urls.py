@@ -14,6 +14,8 @@ urlpatterns = [
 
     path("p/<int:pk>/hardware/", views.hardware, name="hardware"),
     path("p/<int:pk>/hardware/change/", views.change_component, name="change_component"),
+    path("p/<int:pk>/hardware/toggle-na/", views.toggle_component_na, name="toggle_component_na"),
+    path("p/<int:pk>/hardware/custom/", views.add_custom_component, name="add_custom_component"),
 
     path("p/<int:pk>/bom/", views.bom, name="bom"),
     path("p/<int:pk>/bom/seed/", views.seed_bom, name="seed_bom"),
@@ -56,4 +58,9 @@ urlpatterns = [
     path("p/<int:pk>/enclosure/generate/", views.generate_enclosure, name="generate_enclosure"),
     path("p/<int:pk>/enclosure/download/", views.download_enclosure, name="download_enclosure"),
     path("p/<int:pk>/enclosure/stl/", views.enclosure_stl, name="enclosure_stl"),
+    path("p/<int:pk>/enclosure/mechanical/save/", views.save_mechanical_cad, name="save_mechanical_cad"),
+    path("p/<int:pk>/enclosure/mechanical/part/<str:part_key>.stl", views.mechanical_part_stl, name="mechanical_part_stl"),
+    path("p/<int:pk>/enclosure/mechanical/download.scad", views.mechanical_download_scad, name="mechanical_download_scad"),
+    path("p/<int:pk>/enclosure/mechanical/drawing.svg", views.mechanical_drawing_svg, name="mechanical_drawing_svg"),
+    path("p/<int:pk>/enclosure/mechanical/bundle.zip", views.mechanical_download_zip, name="mechanical_download_zip"),
 ]

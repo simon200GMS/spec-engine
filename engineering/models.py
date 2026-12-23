@@ -26,6 +26,7 @@ from specs.models import Product, SpecSection
 # Shared choices
 # ---------------------------------------------------------------------------
 class ComponentCategory(models.TextChoices):
+    # Electronic categories
     MCU = "mcu", "Microcontroller"
     DISPLAY = "display", "Display"
     BATTERY = "battery", "Battery"
@@ -37,7 +38,48 @@ class ComponentCategory(models.TextChoices):
     MEMORY = "memory", "Memory / Storage"
     ENCLOSURE = "enclosure", "Enclosure"
     INPUT = "input", "Input / Controls"
+    # Mechanical / physical categories
+    BODY = "body", "Body / Housing"
+    RESERVOIR = "reservoir", "Reservoir / Container"
+    CAP = "cap", "Cap / Closure"
+    SEAL = "seal", "Seal / O-Ring / Gasket"
+    NOZZLE = "nozzle", "Mouthpiece / Nozzle"
+    MECHANISM = "mechanism", "Mechanism / Mesh / Valve"
+    CONSUMABLE = "consumable", "Consumable / Formula / Pod"
+    PACKAGING = "packaging", "Packaging / Tray / Carton"
+    FASTENER = "fastener", "Fastener / Spring / Hardware"
+    CUSTOM = "custom", "Custom Category"
     OTHER = "other", "Other"
+
+
+ELECTRONIC_CATEGORIES = [
+    ComponentCategory.MCU,
+    ComponentCategory.DISPLAY,
+    ComponentCategory.BATTERY,
+    ComponentCategory.SPEAKER,
+    ComponentCategory.SENSOR,
+    ComponentCategory.LED,
+    ComponentCategory.CHARGING,
+    ComponentCategory.WIRELESS,
+    ComponentCategory.MEMORY,
+    ComponentCategory.ENCLOSURE,
+    ComponentCategory.INPUT,
+    ComponentCategory.OTHER,
+]
+
+MECHANICAL_CATEGORIES = [
+    ComponentCategory.BODY,
+    ComponentCategory.RESERVOIR,
+    ComponentCategory.CAP,
+    ComponentCategory.SEAL,
+    ComponentCategory.NOZZLE,
+    ComponentCategory.MECHANISM,
+    ComponentCategory.CONSUMABLE,
+    ComponentCategory.PACKAGING,
+    ComponentCategory.FASTENER,
+    ComponentCategory.CUSTOM,
+    ComponentCategory.OTHER,
+]
 
 
 # ---------------------------------------------------------------------------
@@ -231,6 +273,8 @@ class ProjectComponent(models.Model):
         Supplier, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     notes = models.CharField(max_length=300, blank=True)
+    custom_category_label = models.CharField(max_length=80, blank=True)
+    is_na = models.BooleanField(default=False, help_text="Marked N/A for this product.")
     selected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -470,9 +514,14 @@ def project_file_path(instance, filename):
 
 class ProjectFile(models.Model):
     class Kind(models.TextChoices):
+        CAD = "cad", "CAD / STL / STEP"
+        DRAWING = "drawing", "2D Dimensioned Drawing"
+        SDS = "sds", "Material / SDS"
+        LAB_REPORT = "lab_report", "Lab Test Report"
+        PACKAGING = "packaging", "Packaging / Artwork"
+        SPEC = "spec", "Specification"
         SCHEMATIC = "schematic", "Schematic"
         PCB = "pcb", "PCB file"
-        CAD = "cad", "CAD file"
         FIRMWARE = "firmware", "Firmware"
         DATASHEET = "datasheet", "Datasheet"
         PHOTO = "photo", "Prototype photo"

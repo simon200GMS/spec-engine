@@ -1,26 +1,41 @@
 {% extends "base.html" %}
-{% block title %}{{ project.title|default:project }} · Hardware{% endblock %}
+{% block title %}{{ project.title|default:project }} · {% if project.is_mechanical %}Parts / Hardware{% else %}Hardware{% endif %}{% endblock %}
 
 {% block content %}
 {% include "engineering/_project_nav.html" %}
 
-<h2>Hardware Design</h2>
-<p class="lead">Select or change the component for each subsystem. Changes are logged
+<h2>{% if project.is_mechanical %}Mechanical Parts &amp; Subsystems{% else %}Hardware Design{% endif %}</h2>
+<p class="lead">Select or customize each subsystem, mark unused categories N/A, or add custom categories. Changes are logged
   to the <a href="{% url 'engineering:decisions' project.pk %}">design-decision history</a>.</p>
 
 {% for r in rows %}
-  <details class="hw-row" {% if not r.selection %}open{% endif %}>
+  <details class="hw-row" {% if not r.selection and not r.is_na %}open{% endif %} {% if r.is_na %}style="opacity:0.6;"{% endif %}>
     <summary>
       <span>
-        <span class="hw-cat">{{ r.label }}</span><br>
-        {% if r.selection %}<strong>{{ r.selection.display_name }}</strong>
+        <span class="hw-cat">{{ r.label }}</span>
+        {% if r.is_na %}<span class="badge" style="margin-left:6px;background:#e2e8f0;color:#475569;">N/A</span>{% endif %}
+        <br>
+        {% if r.is_na %}
+          <span class="meta">Not applicable to this product</span>
+        {% elif r.selection %}
+          <strong>{{ r.selection.display_name }}</strong>
           <span class="meta">· {{ r.selection.unit_cost }} × {{ r.selection.quantity }} = {{ r.selection.line_total }}</span>
-        {% else %}<span class="meta">Not selected</span>{% endif %}
+        {% else %}
+          <span class="meta">Not selected</span>
+        {% endif %}
       </span>
-      <span class="btn ghost">{% if can_edit %}Change ▾{% else %}View ▾{% endif %}</span>
+      <span class="btn ghost">{% if can_edit %}Edit ▾{% else %}View ▾{% endif %}</span>
     </summary>
 
     {% if can_edit %}
+    <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+      <form method="post" action="{% url 'engineering:toggle_component_na' project.pk %}" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="category" value="{{ r.category }}">
+        <button class="btn ghost sm" type="submit">{% if r.is_na %}Re-enable category{% else %}Mark N/A{% endif %}</button>
+      </form>
+    </div>
+    {% if not r.is_na %}
     <form method="post" action="{% url 'engineering:change_component' project.pk %}" class="hw-form">
       {% csrf_token %}
       <input type="hidden" name="category" value="{{ r.category }}">
@@ -32,9 +47,45 @@
       <div class="full"><label>Reason for change (logged)</label>{{ r.form.reason }}</div>
       <div class="full"><button class="btn" type="submit">Save {{ r.label }}</button></div>
     </form>
+    {% endif %}
     {% else %}
       <p class="meta" style="margin-top:12px;">You don't have edit access to this project.</p>
     {% endif %}
   </details>
 {% endfor %}
+
+{% if custom_components %}
+<div class="card" style="margin-top:20px;">
+  <h3>Custom Categories</h3>
+  <table class="data">
+    <thead><tr><th>Category</th><th>Component</th><th class="num">Qty</th><th class="num">Unit Cost</th><th>Notes</th></tr></thead>
+    <tbody>
+      {% for c in custom_components %}
+        <tr>
+          <td><strong>{{ c.custom_category_label }}</strong></td>
+          <td>{{ c.display_name }}</td>
+          <td class="num">{{ c.quantity }}</td>
+          <td class="num">{{ c.unit_cost }}</td>
+          <td class="meta">{{ c.notes|default:"—" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if can_edit %}
+<div class="card" style="margin-top:20px;">
+  <h3>+ Add Custom Category / Part</h3>
+  <form method="post" action="{% url 'engineering:add_custom_component' project.pk %}" class="hw-form">
+    {% csrf_token %}
+    <div><label>Category name</label><input class="field" name="custom_category_label" placeholder="e.g. Bubble Solution / Mesh Filter" required></div>
+    <div><label>Component / Material</label><input class="field" name="name_override" placeholder="e.g. 316L Stainless 120-mesh disc" required></div>
+    <div><label>Quantity</label><input class="field" type="number" name="quantity" value="1" min="1"></div>
+    <div><label>Unit cost ($)</label><input class="field" type="number" step="0.01" name="unit_cost_override" placeholder="0.15"></div>
+    <div class="full"><label>Notes</label><input class="field" name="notes" placeholder="Material grade, tolerance, supplier notes…"></div>
+    <div class="full"><button class="btn secondary" type="submit">Add custom part</button></div>
+  </form>
+</div>
+{% endif %}
 {% endblock %}

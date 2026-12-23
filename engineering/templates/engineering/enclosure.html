@@ -15,6 +15,10 @@
 {% block content %}
 {% include "engineering/_project_nav.html" %}
 
+{% if use_mechanical %}
+  {% include "engineering/partials/mechanical_cad_studio.html" %}
+{% else %}
+<p class="meta no-print" style="text-align:right;margin-top:0;"><a href="?cad=mechanical">Switch to Multi-Part Mechanical CAD / 3D-Print Studio →</a></p>
 <div class="split">
   <div>
     <h2>3D Printable Enclosure</h2>
@@ -438,5 +442,6 @@ try {
   renderer.render(scene, camera);
 })();
 </script>
+{% endif %}
 {% endif %}
 {% endblock %}

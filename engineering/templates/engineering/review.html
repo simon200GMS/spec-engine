@@ -10,10 +10,61 @@
     {% if not spec %}
       <div class="card"><p class="empty">This project has no generated specification yet.</p></div>
     {% else %}
+      {% include "specs/partials/validation_panel.html" %}
+
       {% for s in sections %}
         <div class="card" id="sec-{{ s.key }}">
           <h2>{{ s.label }}</h2>
-          <div class="prose">{{ s.section.body|markdown }}</div>
+
+          {% if s.kind == 'features' %}
+            {% if features %}
+              <table class="data">
+                <thead><tr><th>Feature</th><th>Priority</th></tr></thead>
+                <tbody>{% for f in features %}
+                  <tr><td><strong>{{ f.name }}</strong><br><span class="meta">{{ f.description }}</span></td>
+                      <td><span class="prio {{ f.priority }}">{{ f.get_priority_display }}</span></td></tr>
+                {% endfor %}</tbody>
+              </table>
+            {% else %}
+              <p class="meta">No features listed.</p>
+            {% endif %}
+          {% elif s.kind == 'cost' %}
+            <table class="data">
+              <thead><tr><th>Cost Item</th><th>Basis</th><th class="num">Amount</th></tr></thead>
+              <tbody>
+                <tr><td><strong>BOM Subtotal</strong></td><td>Per unit</td><td class="num"><strong>{{ spec.bom_total|money:spec.currency }}</strong></td></tr>
+                {% for c in per_unit_lines %}
+                  <tr><td>{{ c.label }}{% if c.notes %}<br><span class="meta">{{ c.notes }}</span>{% endif %}</td><td>Per unit</td><td class="num">{{ c.amount|money:spec.currency }}</td></tr>
+                {% endfor %}
+                {% for c in one_time_lines %}
+                  <tr><td>{{ c.label }}{% if c.notes %}<br><span class="meta">{{ c.notes }}</span>{% endif %}</td><td>One-time</td><td class="num">{{ c.amount|money:spec.currency }}</td></tr>
+                {% endfor %}
+                <tr><td><strong>Est. Amortized Unit Cost (@ {{ spec.target_unit_volume|floatformat:0 }}/yr)</strong></td><td>Total</td><td class="num"><strong>{{ spec.amortized_unit_cost|money:spec.currency }}</strong></td></tr>
+              </tbody>
+            </table>
+          {% elif s.kind == 'bom' %}
+            {% if bom_items %}
+              <table class="data">
+                <thead><tr><th>Component</th><th>Category</th><th class="num">Qty</th><th class="num">Unit</th><th class="num">Total</th></tr></thead>
+                <tbody>
+                  {% for b in bom_items %}
+                    <tr>
+                      <td><strong>{{ b.component }}</strong>{% if b.description %}<br><span class="meta">{{ b.description }}</span>{% endif %}</td>
+                      <td class="meta">{{ b.category|default:"—" }}</td>
+                      <td class="num">{{ b.quantity }}</td>
+                      <td class="num">{{ b.unit_cost|money:spec.currency }}</td>
+                      <td class="num">{{ b.line_total|money:spec.currency }}</td>
+                    </tr>
+                  {% endfor %}
+                  <tr><td colspan="4"><strong>BOM Total</strong></td><td class="num"><strong>{{ spec.bom_total|money:spec.currency }}</strong></td></tr>
+                </tbody>
+              </table>
+            {% else %}
+              <p class="meta">No BOM items listed.</p>
+            {% endif %}
+          {% else %}
+            <div class="prose">{{ s.section.body|markdown }}</div>
+          {% endif %}
 
           <div class="comment-box">
             <details>
@@ -35,18 +86,7 @@
         </div>
       {% endfor %}
 
-      {% if features %}
-        <div class="card">
-          <h2>3. Features</h2>
-          <table class="data">
-            <thead><tr><th>Feature</th><th>Priority</th></tr></thead>
-            <tbody>{% for f in features %}
-              <tr><td><strong>{{ f.name }}</strong><br><span class="meta">{{ f.description }}</span></td>
-                  <td><span class="prio {{ f.priority }}">{{ f.get_priority_display }}</span></td></tr>
-            {% endfor %}</tbody>
-          </table>
-        </div>
-      {% endif %}
+
     {% endif %}
   </div>
 

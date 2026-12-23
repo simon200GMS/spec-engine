@@ -1,12 +1,34 @@
 {% load spec_extras %}
-<p class="no-print" style="display:flex;justify-content:space-between;align-items:center;">
+<p class="no-print" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
   <a href="{% url 'engineering:dashboard' %}">&larr; Dashboard</a>
-  {% can_delete project as can_del %}
-  {% if can_del %}
-    <button type="button" class="btn danger sm"
-            data-delete-url="{% url 'specs:delete_product' project.pk %}"
-            data-delete-name="{{ project.title|default:project }}">Delete project</button>
-  {% endif %}
+  <details style="position:relative;">
+    <summary class="btn ghost sm" style="cursor:pointer;list-style:none;">⚙ Project settings ▾</summary>
+    <div class="card" style="position:absolute;right:0;top:110%;z-index:50;min-width:280px;padding:14px;box-shadow:0 8px 24px rgba(0,0,0,0.14);">
+      <form method="post" action="{% url 'specs:set_product_type' project.pk %}" style="margin:0 0 12px;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Product Engineering Mode</label>
+        <div style="display:flex;gap:6px;">
+          <select name="product_type" class="field sm" style="flex:1;">
+            <option value="mechanical" {% if project.product_type == 'mechanical' %}selected{% endif %}>Mechanical / Passive</option>
+            <option value="electronic" {% if project.product_type == 'electronic' %}selected{% endif %}>Electronic</option>
+            <option value="hybrid" {% if project.product_type == 'hybrid' %}selected{% endif %}>Hybrid</option>
+          </select>
+          <button class="btn secondary sm" type="submit">Apply</button>
+        </div>
+        <p class="meta" style="font-size:11px;margin:4px 0 0;">Hides irrelevant electronics tabs &amp; adapts CAD, Hardware, Compliance, and AI prompts.</p>
+      </form>
+      {% can_delete project as can_del %}
+      {% if can_del %}
+      <div style="border-top:1px solid var(--border,#e5e7eb);padding-top:10px;margin-top:8px;">
+        <div style="font-size:11px;font-weight:700;color:#b91c1c;text-transform:uppercase;margin-bottom:6px;">Danger zone</div>
+        <button type="button" class="btn danger sm" style="width:100%;"
+                data-delete-url="{% url 'specs:delete_product' project.pk %}"
+                data-delete-name="{{ project.title|default:project }}">Delete project…</button>
+      </div>
+      {% endif %}
+    </div>
+  </details>
 </p>
 <div class="proj-head">
   <div>
@@ -14,6 +36,9 @@
     <p class="meta">{{ project.idea }}</p>
   </div>
   <div style="text-align:right;">
+    <span class="badge" title="Product engineering mode" style="background:{% if project.is_mechanical %}#e0f2fe;color:#0369a1{% elif project.product_type == 'hybrid' %}#ede9fe;color:#6d28d9{% else %}#f1f5f9;color:#334155{% endif %};">
+      {% if project.is_mechanical %}⚙ Mechanical{% elif project.product_type == 'hybrid' %}⚡ Hybrid{% else %}🔌 Electronic{% endif %}
+    </span>
     {% with proj=project.project %}
       {% if proj %}<span class="badge ready" title="Lifecycle phase">⛭ {{ proj.get_current_phase_display }}</span>{% endif %}
     {% endwith %}
@@ -32,7 +57,7 @@
 <nav class="subnav">
   <a href="{% url 'pipeline:board' project.pk %}" class="{% if active == 'pipeline' %}active{% endif %}">Pipeline</a>
   <a href="{% url 'engineering:review' project.pk %}" class="{% if active == 'review' %}active{% endif %}">Review</a>
-  <a href="{% url 'engineering:hardware' project.pk %}" class="{% if active == 'hardware' %}active{% endif %}">Hardware</a>
+  <a href="{% url 'engineering:hardware' project.pk %}" class="{% if active == 'hardware' %}active{% endif %}">{% if project.is_mechanical %}Parts / Hardware{% else %}Hardware{% endif %}</a>
   <a href="{% url 'engineering:bom' project.pk %}" class="{% if active == 'bom' %}active{% endif %}">BOM</a>
   <a href="{% url 'sourcing:rfq_list' project.pk %}" class="{% if active == 'sourcing' %}active{% endif %}">Sourcing</a>
   <a href="{% url 'sourcing:dfm_list' project.pk %}" class="{% if active == 'dfm' %}active{% endif %}">DFM</a>
@@ -44,11 +69,15 @@
   <a href="{% url 'engineering:files' project.pk %}" class="{% if active == 'files' %}active{% endif %}">Files</a>
   <a href="{% url 'engineering:decisions' project.pk %}" class="{% if active == 'decisions' %}active{% endif %}">Decisions</a>
   <a href="{% url 'engineering:assistant' project.pk %}" class="{% if active == 'assistant' %}active{% endif %}">AI Assistant</a>
-  <a href="{% url 'engineering:firmware' project.pk %}" class="{% if active == 'firmware' %}active{% endif %}">⚙ Firmware</a>
-  <a href="{% url 'engineering:pcb' project.pk %}" class="{% if active == 'pcb' %}active{% endif %}">⬛ PCB</a>
+  {% if not project.is_mechanical %}
+    <a href="{% url 'engineering:firmware' project.pk %}" class="{% if active == 'firmware' %}active{% endif %}">⚙ Firmware</a>
+    <a href="{% url 'engineering:pcb' project.pk %}" class="{% if active == 'pcb' %}active{% endif %}">⬛ PCB</a>
+  {% endif %}
   <a href="{% url 'engineering:design_concepts' project.pk %}" class="{% if active == 'design' %}active{% endif %}">🎨 Design</a>
-  <a href="{% url 'engineering:enclosure' project.pk %}" class="{% if active == 'enclosure' %}active{% endif %}">🖨 Enclosure</a>
-  <a href="{% url 'voicestudio:studio' project.pk %}" class="{% if active == 'voicestudio' %}active{% endif %}">🎙 Voice</a>
+  <a href="{% url 'engineering:enclosure' project.pk %}" class="{% if active == 'enclosure' %}active{% endif %}">🖨 {% if project.is_mechanical %}Mechanical CAD / 3D Print{% else %}Enclosure{% endif %}</a>
+  {% if not project.is_mechanical %}
+    <a href="{% url 'voicestudio:studio' project.pk %}" class="{% if active == 'voicestudio' %}active{% endif %}">🎙 Voice</a>
+  {% endif %}
   <a href="{% url 'lifecycle:agents_console' project.pk %}" class="{% if active == 'agents' %}active{% endif %}">🤖 Agents</a>
   {% if project.has_specification %}
     <a href="{% url 'specs:spec_detail' project.pk %}" target="_blank">Full spec ↗</a>

@@ -42,10 +42,26 @@
       <h3>Add requirement</h3>
       <form method="post" action="{% url 'lifecycle:compliance_add' project.pk %}">
         {% csrf_token %}
-        <div class="form-row"><input class="field" name="regime" placeholder="e.g. FCC Part 15" required></div>
+        <div class="form-row"><input class="field" name="regime" id="regime-input" placeholder="{% if project.is_mechanical %}e.g. FDA Food-Contact / CPSC ASTM F963 / Prop 65{% else %}e.g. FCC Part 15{% endif %}" required></div>
         <div class="form-row"><input class="field" name="market" placeholder="Market (e.g. US)"></div>
         <button class="btn" type="submit">Add</button>
       </form>
+      <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;">
+        <span class="meta" style="width:100%;font-size:12px;">Quick-fill presets:</span>
+        {% if project.is_mechanical %}
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='FDA 21 CFR (Food-Contact / No-Drug-Claims)'">FDA</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='CPSC / ASTM F963'">ASTM F963</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='16 CFR 1700 (Child-Resistant Packaging)'">16 CFR 1700</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='California Prop 65'">Prop 65</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='EU REACH / SVHC'">REACH</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='ASTM D4236 (Toxicology)'">ASTM D4236</button>
+        {% else %}
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='FCC Part 15'">FCC Part 15</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='CE (EMC / RED)'">CE</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='RoHS / REACH'">RoHS</button>
+          <button type="button" class="btn ghost sm" onclick="document.getElementById('regime-input').value='UL / UN38.3 Battery'">UL / UN38.3</button>
+        {% endif %}
+      </div>
     </div>
     {% endif %}
   </div>

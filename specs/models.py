@@ -27,6 +27,11 @@ class Product(models.Model):
         COMPLETE = "complete", "Complete"
         FAILED = "failed", "Generation failed"
 
+    class ProductType(models.TextChoices):
+        ELECTRONIC = "electronic", "Electronic"
+        MECHANICAL = "mechanical", "Mechanical / Passive"
+        HYBRID = "hybrid", "Hybrid (Mechanical + Electronics)"
+
     title = models.CharField(max_length=200, blank=True)
     idea = models.TextField(
         help_text="The business owner's product idea, in their own words."
@@ -40,6 +45,16 @@ class Product(models.Model):
     )
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.DRAFT
+    )
+    product_type = models.CharField(
+        max_length=20,
+        choices=ProductType.choices,
+        default=ProductType.ELECTRONIC,
+        help_text="Auto-detected from the specification; can be overridden in Project Settings.",
+    )
+    product_type_override = models.BooleanField(
+        default=False,
+        help_text="True when the user manually selected the product type.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -69,6 +84,14 @@ class Product(models.Model):
     @property
     def has_specification(self):
         return hasattr(self, "specification")
+
+    @property
+    def is_mechanical(self) -> bool:
+        return self.product_type == self.ProductType.MECHANICAL
+
+    @property
+    def is_electronic(self) -> bool:
+        return self.product_type == self.ProductType.ELECTRONIC
 
 
 class ClarifyingQuestion(models.Model):
@@ -123,6 +146,7 @@ class Specification(models.Model):
     model_name = models.CharField(max_length=80, blank=True)
     generated_at = models.DateTimeField(default=timezone.now)
     revision = models.PositiveIntegerField(default=1)
+    validation_report = models.JSONField(default=dict, blank=True)
 
     def __str__(self):
         return f"Specification for {self.product}"
@@ -296,3 +320,26 @@ class CostLineItem(models.Model):
 
     def __str__(self):
         return self.label
+
+
+class SpecRevisionSnapshot(models.Model):
+    """Lightweight archive of prior specification revisions when answers are edited or fixed."""
+
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="revision_snapshots"
+    )
+    revision = models.PositiveIntegerField()
+    generated_at = models.DateTimeField()
+    provider = models.CharField(max_length=60, blank=True)
+    model_name = models.CharField(max_length=120, blank=True)
+    bom_total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    amortized_unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    answers_snapshot = models.JSONField(default=list, blank=True)
+    validation_status = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-revision", "-created_at"]
+
+    def __str__(self):
+        return f"{self.product} — Rev {self.revision}"

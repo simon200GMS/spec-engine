@@ -5,7 +5,18 @@
 
 {% block content %}
 <div style="max-width:760px;margin:0 auto;">
-  <p><a href="{% url 'specs:home' %}">&larr; All products</a></p>
+  <p style="display:flex;justify-content:space-between;align-items:center;">
+    <a href="{% url 'specs:home' %}">&larr; All products</a>
+    {% if product.has_specification %}
+      <a href="{% url 'specs:spec_detail' product.pk %}">&larr; Back to Specification (Rev {{ product.specification.revision }})</a>
+    {% endif %}
+  </p>
+  {% if product.has_specification %}
+    <div class="card" style="border-left:4px solid #2563eb;background:#eff6ff;">
+      <strong>Editing saved answers for Revision {{ product.specification.revision }}</strong>
+      <p class="help" style="margin:4px 0 0;">Update any answers below and click <em>Generate specification</em> to create Revision {{ product.specification.revision|add:1 }}. Your previous revision will be archived in revision history.</p>
+    </div>
+  {% endif %}
 
   <div class="card">
     <span class="badge {{ product.status }}">{{ product.get_status_display }}</span>

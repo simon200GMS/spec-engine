@@ -22,4 +22,11 @@ urlpatterns = [
     path("p/<int:pk>/dfm/request/", views.dfm_request, name="dfm_request"),
     path("p/<int:pk>/dfm/<int:review_id>/finding/", views.dfm_add_finding, name="dfm_add_finding"),
     path("p/<int:pk>/dfm/finding/<int:finding_id>/resolve/", views.dfm_resolve_finding, name="dfm_resolve_finding"),
+    path("p/<int:pk>/dfm/<int:review_id>/update/", views.dfm_update_review, name="dfm_update_review"),
+    path("p/<int:pk>/dfm/<int:review_id>/attachment/", views.dfm_download_attachment, name="dfm_download_attachment"),
+
+    # Manufacturer / Supplier CRUD
+    path("p/<int:pk>/manufacturers/add/", views.manufacturer_create, name="manufacturer_create"),
+    path("p/<int:pk>/manufacturers/<int:org_id>/edit/", views.manufacturer_update, name="manufacturer_update"),
+    path("p/<int:pk>/manufacturers/<int:org_id>/delete/", views.manufacturer_delete, name="manufacturer_delete"),
 ]

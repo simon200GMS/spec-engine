@@ -1,0 +1,61 @@
+{% if validation_report %}
+<div class="card no-print" id="validation-panel" style="border-left:4px solid {% if validation_report.status == 'fail' %}#dc2626{% elif validation_report.status == 'warning' %}#d97706{% else %}#16a34a{% endif %};margin-bottom:18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <div>
+      <strong style="font-size:15px;">Engineering Validation</strong>
+      <span class="badge {% if validation_report.status == 'fail' %}rejected{% elif validation_report.status == 'warning' %}pending{% else %}approved{% endif %}" style="margin-left:8px;">
+        {% if validation_report.status == 'fail' %}
+          {{ validation_report.counts.fail }} Fail{% if validation_report.counts.warning %} · {{ validation_report.counts.warning }} Warn{% endif %}
+        {% elif validation_report.status == 'warning' %}
+          {{ validation_report.counts.warning }} Warning{{ validation_report.counts.warning|pluralize }}
+        {% else %}
+          All Checks Passed ({{ validation_report.counts.pass }})
+        {% endif %}
+      </span>
+      <span class="meta" style="margin-left:8px;">Mode: <strong>{{ product.get_product_type_display }}</strong></span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <form method="post" action="{% url 'specs:validate_spec' product.pk %}" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <button class="btn secondary sm" type="submit">Re-run checks</button>
+      </form>
+      {% if validation_report.counts.fail or validation_report.counts.warning %}
+      <form method="post" action="{% url 'specs:fix_spec_issues' product.pk %}" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <button class="btn sm" type="submit">Fix issues with AI</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if validation_report.geometry.max_internal_volume_ml or validation_report.bom_math.overstatement %}
+  <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;padding:8px 12px;background:var(--bg-subtle,#f8fafc);border-radius:6px;font-size:13px;">
+    {% if validation_report.geometry.length_mm and validation_report.geometry.od_mm %}
+      <span><strong>Parsed tube:</strong> {{ validation_report.geometry.length_mm }}×{{ validation_report.geometry.od_mm }} mm (ID {{ validation_report.geometry.id_mm }} mm)</span>
+      <span><strong>Max bore volume:</strong> {{ validation_report.geometry.max_internal_volume_ml }} mL{% if validation_report.geometry.claimed_ml %} vs {{ validation_report.geometry.claimed_ml }} mL claimed{% endif %}</span>
+    {% endif %}
+    {% if validation_report.bom_math.overstatement %}
+      <span><strong>BOM math:</strong> Reported ${{ validation_report.bom_math.reported_bom_total|floatformat:2 }} → True per-unit ~${{ validation_report.bom_math.corrected_bom_total|floatformat:2 }}</span>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+    {% for chk in validation_report.checks %}
+      <div style="padding:8px 12px;border-radius:6px;border:1px solid {% if chk.severity == 'fail' %}#fecaca;background:#fef2f2{% elif chk.severity == 'warning' %}#fde68a;background:#fffbeb{% else %}#bbf7d0;background:#f0fdf4{% endif %};">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-weight:700;font-size:12px;text-transform:uppercase;color:{% if chk.severity == 'fail' %}#b91c1c{% elif chk.severity == 'warning' %}#b45309{% else %}#15803d{% endif %};">
+            {% if chk.severity == 'fail' %}✖ FAIL{% elif chk.severity == 'warning' %}▲ WARN{% else %}✔ PASS{% endif %}
+          </span>
+          <span class="meta" style="font-size:12px;">[{{ chk.category }}]</span>
+          <strong style="font-size:13px;">{{ chk.title }}</strong>
+        </div>
+        {% if chk.detail %}<div style="font-size:13px;margin-top:4px;color:#334155;">{{ chk.detail }}</div>{% endif %}
+        {% if chk.suggestion %}<div style="font-size:12px;margin-top:4px;color:#475569;"><strong>Fix:</strong> {{ chk.suggestion }}</div>{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}

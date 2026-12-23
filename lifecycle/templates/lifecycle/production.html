@@ -54,6 +54,17 @@
         <button class="btn" type="submit">Create order</button>
       </form>
     </div>
+    <div class="card" style="margin-top:16px;">
+      <h3>+ Add Manufacturer / Supplier</h3>
+      <form method="post" action="{% url 'sourcing:manufacturer_create' project.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <div class="form-row"><input class="field" name="name" placeholder="Factory / molder / supplier name" required></div>
+        <div class="form-row"><input class="field" name="country" placeholder="Country"></div>
+        <div class="form-row"><input class="field" name="contact" placeholder="Contact email / phone"></div>
+        <button class="btn secondary" type="submit">Add manufacturer</button>
+      </form>
+    </div>
     {% endif %}
   </div>
 </div>

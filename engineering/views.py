@@ -22,7 +22,15 @@ from .forms import (
     ReviewForm,
     TaskForm,
 )
-from .models import ComponentCategory, EngineeringTask, SectionComment, SpecReview
+from .models import (
+    ComponentCategory,
+    ELECTRONIC_CATEGORIES,
+    EngineeringTask,
+    MECHANICAL_CATEGORIES,
+    ProjectComponent,
+    SectionComment,
+    SpecReview,
+)
 
 WORKSPACE = ("can_engineer", "is_owner", "is_admin")
 
@@ -106,24 +114,56 @@ def review(request, pk):
     for c in project.section_comments.select_related("author"):
         comments_by_key.setdefault(c.section_key, []).append(c)
 
-    sections = []
+    from specs.services.validator import validate_specification
+
+    ordered_sections = []
+    validation_report = None
     if spec:
+        validation_report = spec.validation_report or validate_specification(spec, save=True)
         section_map = {s.key: s for s in spec.sections.all()}
-        for key, label in SpecSection.Key.choices:
-            if key in section_map:
-                sections.append({
+        plan = [
+            ("overview", "1. Product Overview", "narrative"),
+            ("target_customer", "2. Target Customer", "narrative"),
+            ("features", "3. Features List", "features"),
+            ("user_flow", "4. User Flow", "narrative"),
+            ("hardware_requirements", "5. Hardware Requirements", "narrative"),
+            ("software_requirements", "6. Software Requirements", "narrative"),
+            ("manufacturing_cost", "7. Manufacturing Cost", "cost"),
+            ("bom", "8. Bill of Materials", "bom"),
+            ("compliance", "9. Compliance", "narrative"),
+            ("prototype_requirements", "10. Prototype Requirements", "narrative"),
+            ("manufacturing_requirements", "11. Manufacturing Requirements", "narrative"),
+        ]
+        for key, label, kind in plan:
+            if kind == "narrative":
+                if key in section_map:
+                    ordered_sections.append({
+                        "key": key,
+                        "label": label,
+                        "kind": kind,
+                        "section": section_map[key],
+                        "comments": comments_by_key.get(key, []),
+                    })
+            else:
+                ordered_sections.append({
                     "key": key,
                     "label": label,
-                    "section": section_map[key],
+                    "kind": kind,
+                    "section": None,
                     "comments": comments_by_key.get(key, []),
                 })
 
     ctx.update({
         "spec": spec,
-        "sections": sections,
+        "sections": ordered_sections,
+        "validation_report": validation_report,
+        "product": project,
         "review": services.get_or_create_review(project),
         "review_form": ReviewForm(instance=getattr(project, "spec_review", None)),
         "features": spec.features.all() if spec else [],
+        "bom_items": spec.bom_items.all() if spec else [],
+        "per_unit_lines": spec.cost_lines.filter(basis="per_unit") if spec else [],
+        "one_time_lines": spec.cost_lines.filter(basis="one_time") if spec else [],
         "discussions": project.discussions.select_related("author"),
         "discussion_form": DiscussionForm(),
         "task_form": TaskForm(),
@@ -181,24 +221,87 @@ HARDWARE_CATEGORIES = [
 @role_required(*WORKSPACE)
 def hardware(request, pk):
     project, ctx = _project_ctx(request, pk, "hardware")
-    selections = {
-        c.category: c
-        for c in project.components.select_related("component", "supplier")
-    }
+    all_comps = list(project.components.select_related("component", "supplier"))
+    selections = {c.category: c for c in all_comps if not c.custom_category_label}
+    custom_components = [c for c in all_comps if c.custom_category_label]
+
+    if project.is_mechanical:
+        categories = MECHANICAL_CATEGORIES
+    elif project.product_type == "hybrid":
+        categories = MECHANICAL_CATEGORIES[:-1] + ELECTRONIC_CATEGORIES
+    else:
+        categories = HARDWARE_CATEGORIES
+
     rows = []
-    for cat in HARDWARE_CATEGORIES:
+    for cat in categories:
+        if cat == ComponentCategory.CUSTOM:
+            continue
         sel = selections.get(cat)
         rows.append({
             "category": cat,
             "label": ComponentCategory(cat).label,
             "selection": sel,
+            "is_na": bool(sel and sel.is_na),
             "form": ComponentChangeForm(
                 category=cat,
                 initial={"quantity": sel.quantity} if sel else {"quantity": 1},
             ),
         })
-    ctx.update({"rows": rows})
+    ctx.update({
+        "rows": rows,
+        "custom_components": custom_components,
+    })
     return render(request, "engineering/hardware.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def toggle_component_na(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    category = request.POST.get("category", "").strip()
+    if category in dict(ComponentCategory.choices):
+        sel, _ = ProjectComponent.objects.get_or_create(
+            project=project,
+            category=category,
+            custom_category_label="",
+            defaults={"selected_by": request.user},
+        )
+        sel.is_na = not sel.is_na
+        sel.selected_by = request.user
+        sel.save(update_fields=["is_na", "selected_by", "updated_at"])
+        state = "marked N/A" if sel.is_na else "re-enabled"
+        messages.info(request, f"{ComponentCategory(category).label} {state}.")
+    return redirect("engineering:hardware", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def add_custom_component(request, pk):
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    label = request.POST.get("custom_category_label", "").strip()
+    name = request.POST.get("name_override", "").strip()
+    if label and name:
+        qty = max(1, int(request.POST.get("quantity") or 1))
+        cost_raw = request.POST.get("unit_cost_override", "").strip()
+        cost = cost_raw if cost_raw else None
+        ProjectComponent.objects.create(
+            project=project,
+            category=ComponentCategory.CUSTOM,
+            custom_category_label=label[:80],
+            name_override=name[:160],
+            quantity=qty,
+            unit_cost_override=cost,
+            notes=request.POST.get("notes", "").strip()[:300],
+            selected_by=request.user,
+        )
+        messages.success(request, f"Added custom component under “{label}”.")
+    else:
+        messages.error(request, "Provide both a custom category name and component name.")
+    return redirect("engineering:hardware", pk=pk)
 
 
 @require_POST
@@ -382,13 +485,30 @@ def add_discussion(request, pk):
 # ---------------------------------------------------------------------------
 # AI assistant
 # ---------------------------------------------------------------------------
+_MECHANICAL_PROMPTS = [
+    "Check our wall thickness, draft angles, and injection-moldability",
+    "Verify internal reservoir volume vs. outer tube dimensions",
+    "Recommend O-ring AS568 dash size and gland dimensions for a leak-free seal",
+    "Audit our per-unit BOM math and tooling amortization at 10,000 units",
+    "Suggest 3D-printing clearances and resin/filament settings for a working prototype",
+    "List required FDA / CPSC / Prop 65 / ASTM compliance tests for this product",
+]
+
+
 @role_required(*WORKSPACE)
 def assistant(request, pk):
     project, ctx = _project_ctx(request, pk, "assistant")
     thread = project.assistant_threads.first()
+    suggestions = _MECHANICAL_PROMPTS if project.is_mechanical else ai.SUGGESTED_PROMPTS
+    placeholder = (
+        "e.g. Check wall thickness, O-ring gland squeeze, or per-unit tooling amortization"
+        if project.is_mechanical
+        else "e.g. Suggest a lower-cost microcontroller"
+    )
     ctx.update({
         "messages_list": thread.messages.all() if thread else [],
-        "suggestions": ai.SUGGESTED_PROMPTS,
+        "suggestions": suggestions,
+        "assistant_placeholder": placeholder,
     })
     return render(request, "engineering/assistant.html", ctx)
 
@@ -806,20 +926,154 @@ def serve_render(request, pk, render_id):
 @role_required(*WORKSPACE)
 def enclosure(request, pk):
     project, ctx = _project_ctx(request, pk, "enclosure")
+    import json
     from . import pcb as pcb_service
     from . import enclosure as enc_service
+    from . import mechanical_cad as mcad
+
+    cad_mode = request.GET.get("cad")
+    use_mechanical = (cad_mode == "mechanical") or (project.is_mechanical and cad_mode != "pcb")
+
     _pf, data = pcb_service.get_latest(project)
     has_pcb = data is not None
     _enc_pf, specs = enc_service.get_enclosure_latest(project)
     has_enclosure = specs is not None
-    import json
+
+    mech_params = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
+    mech_parts_raw = mcad.build_parts(mech_params)
+    mech_parts = [
+        {
+            "key": p["key"],
+            "name": p["name"],
+            "material": p["material"],
+            "color": p["color"],
+            "explode_z": p["explode_z"],
+            "notes": p["notes"],
+            "triangle_count": len(p["triangles"]),
+        }
+        for p in mech_parts_raw
+    ]
+    drawing_svg = mcad.generate_2d_drawing_svg(project.title or str(project), mech_params)
+
     ctx.update({
+        "use_mechanical": use_mechanical,
         "has_pcb": has_pcb,
         "specs": specs,
         "has_enclosure": has_enclosure,
         "specs_json": json.dumps(specs) if specs else "null",
+        "mech_params": mech_params,
+        "mech_parts": mech_parts,
+        "mech_parts_json": json.dumps(mech_parts),
+        "mech_templates": list(mcad.MECHANICAL_TEMPLATES.values()),
+        "drawing_svg": drawing_svg,
     })
     return render(request, "engineering/enclosure.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def save_mechanical_cad(request, pk):
+    from . import mechanical_cad as mcad
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    current = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
+    if request.POST.get("action") == "apply_physics_od":
+        metrics = mcad.compute_cad_metrics(current)
+        current["outer_diameter_mm"] = metrics["recommended_od_mm"]
+        saved = mcad.save_params(project, current, user=request.user)
+        messages.success(
+            request,
+            f"Updated OD to {saved['outer_diameter_mm']} mm so {saved['target_volume_ml']} mL fits cleanly.",
+        )
+    elif request.POST.get("action") == "sync_from_spec":
+        fresh = mcad.default_params_from_project(project)
+        saved = mcad.save_params(project, fresh, user=request.user)
+        messages.success(request, "Synced CAD dimensions from the current specification.")
+    else:
+        updated = {
+            "template_key": request.POST.get("template_key", current["template_key"]),
+            "mode": request.POST.get("mode", current["mode"]),
+            "outer_diameter_mm": request.POST.get("outer_diameter_mm", current["outer_diameter_mm"]),
+            "length_mm": request.POST.get("length_mm", current["length_mm"]),
+            "wall_mm": request.POST.get("wall_mm", current["wall_mm"]),
+            "target_volume_ml": request.POST.get("target_volume_ml", current["target_volume_ml"]),
+            "print_clearance_mm": request.POST.get("print_clearance_mm", current["print_clearance_mm"]),
+            "draft_angle_deg": request.POST.get("draft_angle_deg", current["draft_angle_deg"]),
+            "material": request.POST.get("material", current.get("material", "Tritan TX2001 / PETG")),
+        }
+        saved = mcad.save_params(project, updated, user=request.user)
+        messages.success(
+            request,
+            f"Mechanical CAD regenerated ({saved['outer_diameter_mm']}×{saved['length_mm']} mm · "
+            f"{saved['metrics']['usable_ml']} mL usable).",
+        )
+    return redirect("engineering:enclosure", pk=pk)
+
+
+@role_required(*WORKSPACE)
+def mechanical_part_stl(request, pk, part_key):
+    from django.http import HttpResponse, Http404
+    from . import mechanical_cad as mcad
+    project = services.get_project_or_404(request.user, pk)
+    params = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
+    parts = mcad.build_parts(params)
+    if part_key == "assembly":
+        tris = []
+        for p in parts:
+            tris.extend(p["triangles"])
+        stl_bytes = mcad.triangles_to_binary_stl(tris, f"SpecForge {project.title} Assembly")
+        fname = f"{(project.title or 'product').replace(' ', '_')}_assembly.stl"
+    else:
+        match = next((p for p in parts if p["key"] == part_key), None)
+        if not match:
+            raise Http404("Part not found")
+        stl_bytes = mcad.triangles_to_binary_stl(match["triangles"], f"SpecForge {match['name']}")
+        fname = f"{part_key}.stl"
+    resp = HttpResponse(stl_bytes, content_type="application/octet-stream")
+    disp = "attachment" if request.GET.get("download") == "1" else "inline"
+    resp["Content-Disposition"] = f'{disp}; filename="{fname}"'
+    return resp
+
+
+@role_required(*WORKSPACE)
+def mechanical_download_scad(request, pk):
+    from django.http import HttpResponse
+    from . import mechanical_cad as mcad
+    project = services.get_project_or_404(request.user, pk)
+    params = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
+    scad = mcad.generate_scad(project.title or str(project), params)
+    safe = (project.title or "product").replace(" ", "_")
+    resp = HttpResponse(scad, content_type="text/plain; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{safe}_mechanical.scad"'
+    return resp
+
+
+@role_required(*WORKSPACE)
+def mechanical_drawing_svg(request, pk):
+    from django.http import HttpResponse
+    from . import mechanical_cad as mcad
+    project = services.get_project_or_404(request.user, pk)
+    params = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
+    svg = mcad.generate_2d_drawing_svg(project.title or str(project), params)
+    safe = (project.title or "product").replace(" ", "_")
+    resp = HttpResponse(svg, content_type="image/svg+xml; charset=utf-8")
+    if request.GET.get("download") == "1":
+        resp["Content-Disposition"] = f'attachment; filename="{safe}_drawing_2d.svg"'
+    return resp
+
+
+@role_required(*WORKSPACE)
+def mechanical_download_zip(request, pk):
+    from django.http import HttpResponse
+    from . import mechanical_cad as mcad
+    project = services.get_project_or_404(request.user, pk)
+    params = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
+    zbytes = mcad.build_zip_bundle(project, params)
+    safe = (project.title or "product").replace(" ", "_")
+    resp = HttpResponse(zbytes, content_type="application/zip")
+    resp["Content-Disposition"] = f'attachment; filename="{safe}_3d_print_bundle.zip"'
+    return resp
 
 
 @require_POST

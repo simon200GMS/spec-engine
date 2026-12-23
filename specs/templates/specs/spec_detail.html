@@ -7,7 +7,7 @@
 <div class="toolbar no-print">
   <a href="{% url 'specs:home' %}" class="btn ghost">&larr; All products</a>
   <span class="grow"></span>
-  <a href="{% url 'specs:product_detail' product.pk %}" class="btn secondary">Edit answers</a>
+  <a href="{% url 'specs:product_detail' product.pk %}?edit=1" class="btn secondary">Edit answers</a>
   <form method="post" action="{% url 'specs:generate' product.pk %}">
     {% csrf_token %}
     <button class="btn secondary" type="submit">Regenerate</button>
@@ -45,6 +45,8 @@
         <span class="no-print">Engine <b>{{ spec.provider|default:"—" }}{% if spec.model_name %} ({{ spec.model_name }}){% endif %}</b></span>
       </div>
     </header>
+
+    {% include "specs/partials/validation_panel.html" %}
 
     <!-- 1. Overview -->
     <section class="section" id="s1">

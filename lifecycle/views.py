@@ -141,7 +141,7 @@ def test_add(request, pk, build_id):
 def production(request, pk):
     project, ctx = _ctx(request, pk, "production")
     ctx.update({"orders": project.production_orders.select_related("manufacturer_org"),
-                "manufacturers": Organization.objects.filter(kind="manufacturer"),
+                "manufacturers": Organization.objects.filter(kind__in=["manufacturer", "supplier"]).order_by("name"),
                 "statuses": ProductionOrder.Status.choices})
     return render(request, "lifecycle/production.html", ctx)
 

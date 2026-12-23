@@ -91,6 +91,31 @@ assembly, testing, packaging, logistics, tooling (one_time), certification \
 - Do NOT add a "components" cost line for the BOM total — the system computes the \
 BOM subtotal from the bom array automatically.
 - unit_cost and amount must be plain numbers (no currency symbols).
+- STRICT PER-UNIT BOM MATH: Every BOM item's unit_cost MUST be the cost for ONE \
+finished product unit. For multi-unit packaging (e.g., 12-unit display tray, \
+48-unit master carton), divide the pack cost by the pack count (e.g. $0.72 / 12 \
+= 0.06, $1.85 / 48 = 0.04) and note "(allocated 1/12)" or "(allocated 1/48)" in \
+the description. Never put the full tray or master carton price as unit_cost.
+- PHYSICS & GEOMETRY VERIFICATION: Before stating outer dimensions, wall \
+thickness, and internal/reservoir volume, verify the math! For a cylinder: \
+ID = OD - 2*wall, Max Volume (mL) = pi * (ID/2)^2 * L / 1000. Leave at least \
+25% axial length for caps, threads, seals, and nozzles. Never claim a volume \
+larger than the inner bore can physically hold.
+- FACTORY-READY MECHANICAL DETAILS (mandatory for mechanical, passive, or hybrid \
+products): In hardware_requirements and manufacturing_requirements, explicitly \
+include:
+  1. Concrete thread callouts (e.g. M12x1.0 metric fine or 20-410 neck finish, \
+pitch, thread engagement length).
+  2. O-ring / seal callouts (AS568 dash size, Shore A durometer, gland groove \
+width/depth, target 15-25% squeeze).
+  3. Dimensional tolerances (e.g. +/-0.05 mm sealing/mating surfaces, +/-0.15 mm \
+general per ISO 2768-m).
+  4. Snap-fit undercut & clearance specs (0.15-0.25 mm injection molded, \
+0.25-0.35 mm FDM 3D print).
+  5. Injection-mold draft angles (1.0-2.0 deg exterior, 1.5-3.0 deg textured) \
+and uniform wall-thickness rules.
+  6. Clear, non-contradictory airflow/fluid direction and end-to-end part \
+placement plus step-by-step assembly sequence.
 """
 
 

@@ -14,10 +14,12 @@ from ..models import (
     CostLineItem,
     Feature,
     Product,
+    SpecRevisionSnapshot,
     Specification,
     SpecSection,
 )
 from ..prompts import SECTION_KEYS
+from .validator import detect_product_type, validate_specification
 
 _VALID_PRIORITIES = {c[0] for c in Feature.Priority.choices}
 _VALID_BASES = {c[0] for c in CostLineItem.Basis.choices}
@@ -38,27 +40,70 @@ def _int(value, default: int) -> int:
         return default
 
 
+def _snapshot_prior_spec(product: Product) -> int:
+    """Archive a lightweight snapshot of the current spec before replacing it."""
+    if not hasattr(product, "specification"):
+        return 0
+    old = product.specification
+    prior_revision = old.revision
+    answers_snapshot = [
+        {"question": q.question, "answer": q.answer}
+        for q in product.questions.all()
+    ]
+    SpecRevisionSnapshot.objects.create(
+        product=product,
+        revision=old.revision,
+        generated_at=old.generated_at,
+        provider=old.provider,
+        model_name=old.model_name,
+        bom_total=old.bom_total,
+        amortized_unit_cost=old.amortized_unit_cost,
+        answers_snapshot=answers_snapshot,
+        validation_status=(old.validation_report or {}).get("status", ""),
+    )
+    old.delete()
+    return prior_revision
+
+
+def _auto_sync_engineering_bom(product: Product) -> None:
+    """Automatically import spec BOM into editable engineering BOM lines if empty."""
+    try:
+        from engineering.services import seed_bom_from_spec
+        if not product.bom_lines.exists():
+            seed_bom_from_spec(product, force=False)
+    except Exception:
+        # Never break spec generation if engineering app isn't ready
+        pass
+
+
 @transaction.atomic
-def build_specification(product: Product, provider_name: str | None = None) -> Specification:
+def build_specification(
+    product: Product,
+    provider_name: str | None = None,
+    correction_notes: str | None = None,
+) -> Specification:
     """Call the LLM provider and persist a complete Specification.
 
-    Any existing specification for the product is replaced (and the revision
-    counter bumped) so users can regenerate. Raises LLMError on provider failure
-    — the caller is responsible for catching it and surfacing a message.
+    Any existing specification for the product is archived in SpecRevisionSnapshot
+    and replaced with an incremented revision number. Automatically detects
+    product_type (unless overridden), runs the Engineering Validator, and seeds
+    the engineering BOM if empty.
     """
     provider = get_provider(provider_name)
 
     qa_pairs = [
         (q.question, q.answer) for q in product.questions.all()
     ]
+    if correction_notes:
+        qa_pairs.append((
+            "CRITICAL ENGINEERING VALIDATION FIXES REQUIRED FOR THIS REVISION",
+            correction_notes,
+        ))
+
     volume_default = 10000
     data = provider.generate_specification(product.idea, qa_pairs, volume_default)
 
-    # Preserve revision history across regenerations.
-    prior_revision = 0
-    if hasattr(product, "specification"):
-        prior_revision = product.specification.revision
-        product.specification.delete()
+    prior_revision = _snapshot_prior_spec(product)
 
     volume = _int(data.get("target_unit_volume"), volume_default) or volume_default
     spec = Specification.objects.create(
@@ -119,9 +164,9 @@ def build_specification(product: Product, provider_name: str | None = None) -> S
         label = (c.get("label") or "").strip()
         if not label:
             continue
-        category = c.get("category", "other")
-        if category not in _VALID_COST_CATEGORIES:
-            category = "other"
+        cat = c.get("category", "other")
+        if cat not in _VALID_COST_CATEGORIES:
+            cat = "other"
         basis = c.get("basis", "per_unit")
         if basis not in _VALID_BASES:
             basis = "per_unit"
@@ -129,16 +174,51 @@ def build_specification(product: Product, provider_name: str | None = None) -> S
             specification=spec,
             order=order,
             label=label[:160],
-            category=category,
+            category=cat,
             basis=basis,
             amount=_money(c.get("amount")),
             notes=(c.get("notes") or "").strip()[:300],
         )
 
-    # Title fallback: use the generated title if the product has none.
-    if not product.title and data.get("title"):
-        product.title = str(data["title"])[:200]
+    # Update product metadata & auto-detect product_type unless manually overridden.
+    title = (data.get("title") or "").strip()
+    if title and not product.title:
+        product.title = title[:200]
     product.status = Product.Status.COMPLETE
-    product.save(update_fields=["title", "status", "updated_at"])
+    update_fields = ["title", "status", "updated_at"]
+    if not product.product_type_override:
+        detected = detect_product_type(spec)
+        if detected != product.product_type:
+            product.product_type = detected
+            update_fields.append("product_type")
+    product.save(update_fields=update_fields)
+
+    # Run automated engineering validator and persist report.
+    validate_specification(spec, save=True)
+
+    # Auto-seed engineering BOM so Sourcing RFQs work immediately.
+    _auto_sync_engineering_bom(product)
 
     return spec
+
+
+def fix_specification_issues(product: Product, provider_name: str | None = None) -> Specification:
+    """Regenerate a new specification revision specifically fixing all validation issues."""
+    if not product.has_specification:
+        return build_specification(product, provider_name=provider_name)
+
+    report = product.specification.validation_report or validate_specification(product.specification)
+    issues = [c for c in report.get("checks", []) if c.get("severity") in ("fail", "warning")]
+    if not issues:
+        # Still allow regeneration with explicit verification note
+        notes = "Verify all dimensions, volumes, mechanical callouts, and per-unit BOM math."
+    else:
+        lines = ["Fix EVERY engineering validation issue below in this new revision:"]
+        for idx, iss in enumerate(issues, 1):
+            lines.append(
+                f"{idx}. [{iss['severity'].upper()}] {iss['title']}: {iss['detail']} "
+                f"Required fix: {iss.get('suggestion', '')}"
+            )
+        notes = "\n".join(lines)
+
+    return build_specification(product, provider_name=provider_name, correction_notes=notes)

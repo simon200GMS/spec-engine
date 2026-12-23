@@ -1,0 +1,277 @@
+<div class="split">
+  <div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+      <div>
+        <h2 style="margin:0;">Mechanical CAD &amp; 3D-Printable Working Sample</h2>
+        <p class="meta" style="margin:4px 0 0;">Parametric multi-part STL + OpenSCAD + 2D Dimensioned Drawing</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="{% url 'engineering:mechanical_download_zip' project.pk %}" class="btn">⬇ Download 3D-Print Bundle (.zip)</a>
+        <a href="{% url 'engineering:mechanical_part_stl' project.pk 'assembly' %}?download=1" class="btn secondary">Assembly .stl</a>
+        <a href="{% url 'engineering:mechanical_download_scad' project.pk %}" class="btn secondary">.scad</a>
+      </div>
+    </div>
+
+    {% if not mech_params.metrics.volume_feasible %}
+      <div class="card" style="border-left:4px solid #dc2626;background:#fef2f2;margin-bottom:16px;">
+        <strong style="color:#b91c1c;">✖ Volume Physics Alert: {{ mech_params.target_volume_ml }} mL won't fit in {{ mech_params.outer_diameter_mm }}×{{ mech_params.length_mm }} mm</strong>
+        <p style="font-size:13px;margin:6px 0;">
+          Inner bore ID is <strong>{{ mech_params.metrics.id_mm }} mm</strong> → usable reservoir is <strong>{{ mech_params.metrics.usable_ml }} mL</strong>
+          (max empty bore: {{ mech_params.metrics.max_bore_ml }} mL). To hold {{ mech_params.target_volume_ml }} mL at {{ mech_params.length_mm }} mm length,
+          outer diameter should be <strong>{{ mech_params.metrics.recommended_od_mm }} mm</strong>.
+        </p>
+        {% if can_edit %}
+        <form method="post" action="{% url 'engineering:save_mechanical_cad' project.pk %}" style="margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="apply_physics_od">
+          <button class="btn sm" type="submit">Auto-fix OD to {{ mech_params.metrics.recommended_od_mm }} mm</button>
+        </form>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {# Interactive Multi-Part Three.js 3D Viewer #}
+    <div class="card" style="padding:0;margin-bottom:16px;overflow:hidden;">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border,#e5e7eb);display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <strong>Interactive 3D Multi-Part Viewer</strong>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+          <input type="checkbox" id="explode-toggle"> Exploded view
+        </label>
+        <input type="range" id="explode-slider" min="0" max="100" value="0" style="width:110px;" title="Explode factor">
+        <span id="mcad-status" class="meta" style="margin-left:auto;">Loading parts…</span>
+      </div>
+      <canvas id="mcad-canvas" style="width:100%;height:420px;display:block;background:linear-gradient(160deg,#0f172a 0%,#1e293b 100%);cursor:grab;"></canvas>
+      <div style="padding:10px 16px;border-top:1px solid var(--border,#e5e7eb);display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+        {% for p in mech_parts %}
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+            <input type="checkbox" class="part-vis" data-part="{{ p.key }}" checked>
+            <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ p.color }};"></span>
+            {{ p.name }}
+          </label>
+        {% endfor %}
+      </div>
+    </div>
+
+    {# Per-Part STL Table #}
+    <div class="card" style="margin-bottom:16px;">
+      <h3 style="margin-top:0;">Printable Parts &amp; Tolerances ({% if mech_params.mode == 'print_3d' %}3D-Print Mode: {{ mech_params.print_clearance_mm }} mm clearance{% else %}Production Spec Mode{% endif %})</h3>
+      <table class="data">
+        <thead><tr><th>Part</th><th>Material</th><th>Engineering Notes</th><th>Download</th></tr></thead>
+        <tbody>
+          {% for p in mech_parts %}
+            <tr>
+              <td>
+                <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:{{ p.color }};margin-right:6px;"></span>
+                <strong>{{ p.name }}</strong>
+              </td>
+              <td class="meta">{{ p.material }}</td>
+              <td class="meta">{{ p.notes }}</td>
+              <td><a href="{% url 'engineering:mechanical_part_stl' project.pk p.key %}?download=1" class="btn secondary sm">{{ p.key }}.stl</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {# 2D Dimensioned Technical Drawing #}
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;">2D Dimensioned Engineering Drawing</h3>
+        <a href="{% url 'engineering:mechanical_drawing_svg' project.pk %}?download=1" class="btn secondary sm">Download .svg</a>
+      </div>
+      <div style="overflow-x:auto;border:1px solid var(--border,#e5e7eb);border-radius:6px;padding:8px;background:#fff;">
+        {{ drawing_svg|safe }}
+      </div>
+    </div>
+  </div>
+
+  {# Right Sidebar: Parametric Controls & Factory Callouts #}
+  <div>
+    <div class="card">
+      <h3 style="margin-top:0;">Parametric Dimensions</h3>
+      <form method="post" action="{% url 'engineering:save_mechanical_cad' project.pk %}">
+        {% csrf_token %}
+        <div class="form-row">
+          <label>Mechanical Template</label>
+          <select name="template_key" class="field">
+            {% for t in mech_templates %}
+              <option value="{{ t.key }}" {% if mech_params.template_key == t.key %}selected{% endif %}>{{ t.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Output Mode</label>
+          <select name="mode" class="field">
+            <option value="print_3d" {% if mech_params.mode == 'print_3d' %}selected{% endif %}>3D-Print Mode (FDM/SLA Clearances)</option>
+            <option value="production" {% if mech_params.mode == 'production' %}selected{% endif %}>Production Spec Mode (Injection Molding)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Outer Diameter / Width (mm)</label>
+          <input class="field" type="number" step="0.1" name="outer_diameter_mm" value="{{ mech_params.outer_diameter_mm }}">
+        </div>
+        <div class="form-row">
+          <label>Overall Length / Height (mm)</label>
+          <input class="field" type="number" step="0.5" name="length_mm" value="{{ mech_params.length_mm }}">
+        </div>
+        <div class="form-row">
+          <label>Wall Thickness (mm)</label>
+          <input class="field" type="number" step="0.1" name="wall_mm" value="{{ mech_params.wall_mm }}">
+        </div>
+        <div class="form-row">
+          <label>Target Reservoir Volume (mL)</label>
+          <input class="field" type="number" step="0.5" name="target_volume_ml" value="{{ mech_params.target_volume_ml }}">
+        </div>
+        <div class="form-row">
+          <label>3D-Print Clearance (mm)</label>
+          <input class="field" type="number" step="0.05" name="print_clearance_mm" value="{{ mech_params.print_clearance_mm }}">
+          <span class="meta" style="font-size:11px;">FDM: 0.25 mm · SLA Resin: 0.15 mm</span>
+        </div>
+        <div class="form-row">
+          <label>Mold Draft Angle (°)</label>
+          <input class="field" type="number" step="0.1" name="draft_angle_deg" value="{{ mech_params.draft_angle_deg }}">
+        </div>
+        <div class="form-row">
+          <label>Primary Material</label>
+          <input class="field" name="material" value="{{ mech_params.material }}">
+        </div>
+        {% if can_edit %}
+        <button class="btn" type="submit" style="width:100%;">Regenerate STLs &amp; Drawing</button>
+        {% endif %}
+      </form>
+      {% if can_edit %}
+      <form method="post" action="{% url 'engineering:save_mechanical_cad' project.pk %}" style="margin-top:8px;">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="sync_from_spec">
+        <button class="btn ghost sm" type="submit" style="width:100%;">↻ Re-sync dimensions from Spec</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h3 style="margin-top:0;">Computed Factory Specs</h3>
+      <dl style="font-size:13px;margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 10px;">
+        <dt class="meta">Inner Bore ID</dt><dd style="margin:0;"><strong>{{ mech_params.metrics.id_mm }} mm</strong></dd>
+        <dt class="meta">Usable Volume</dt><dd style="margin:0;"><strong>{{ mech_params.metrics.usable_ml }} mL</strong></dd>
+        <dt class="meta">Max Empty Bore</dt><dd style="margin:0;">{{ mech_params.metrics.max_bore_ml }} mL</dd>
+        <dt class="meta">Thread Callout</dt><dd style="margin:0;"><strong>{{ mech_params.metrics.thread_callout }}</strong></dd>
+        <dt class="meta">O-Ring Seal</dt><dd style="margin:0;"><strong>{{ mech_params.metrics.oring_dash }}</strong></dd>
+        <dt class="meta">O-Ring Gland</dt><dd style="margin:0;">{{ mech_params.metrics.gland_width_mm }}×{{ mech_params.metrics.gland_depth_mm }} mm</dd>
+        <dt class="meta">Mold Draft</dt><dd style="margin:0;">{{ mech_params.metrics.draft_angle_deg }}°</dd>
+        <dt class="meta">General Tolerance</dt><dd style="margin:0;">±0.15 mm (ISO 2768-m)</dd>
+      </dl>
+    </div>
+
+    <p class="meta" style="margin-top:12px;font-size:12px;text-align:center;">
+      <a href="?cad=pcb">Switch to PCB Box Enclosure mode →</a>
+    </p>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+const partsMeta = {{ mech_parts_json|safe }};
+const canvas = document.getElementById('mcad-canvas');
+const statusEl = document.getElementById('mcad-status');
+
+if (canvas && partsMeta.length) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(window.devicePixelRatio || 1);
+  const w = canvas.clientWidth || 680;
+  const h = canvas.clientHeight || 420;
+  renderer.setSize(w, h, false);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 2000);
+  camera.position.set(80, 65, 95);
+
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+  const dir1 = new THREE.DirectionalLight(0xffffff, 0.9);
+  dir1.position.set(80, 120, 100);
+  scene.add(dir1);
+  const dir2 = new THREE.DirectionalLight(0x93c5fd, 0.45);
+  dir2.position.set(-80, -40, -60);
+  scene.add(dir2);
+
+  const grid = new THREE.GridHelper(160, 16, 0x334155, 0x1e293b);
+  scene.add(grid);
+
+  const rootGroup = new THREE.Group();
+  // Rotate Z-up CAD coordinates to Y-up Three.js coordinates
+  rootGroup.rotation.x = -Math.PI / 2;
+  scene.add(rootGroup);
+
+  const loader = new STLLoader();
+  const meshes = {};
+  let loaded = 0;
+
+  partsMeta.forEach((p) => {
+    const url = "{% url 'engineering:mechanical_part_stl' project.pk '__KEY__' %}".replace('__KEY__', p.key);
+    loader.load(url, (geom) => {
+      geom.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({
+        color: p.color,
+        roughness: 0.35,
+        metalness: 0.12,
+        transparent: p.key.includes('body') || p.key.includes('vessel'),
+        opacity: (p.key.includes('body') || p.key.includes('vessel')) ? 0.78 : 1.0,
+      });
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.userData = { explodeZ: p.explode_z || 0 };
+      rootGroup.add(mesh);
+      meshes[p.key] = mesh;
+      loaded += 1;
+      if (loaded === partsMeta.length) {
+        const box = new THREE.Box3().setFromObject(rootGroup);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        rootGroup.position.y -= box.min.y;
+        controls.target.set(0, size.y / 2, 0);
+        const dist = Math.max(size.x, size.y, size.z) * 1.9;
+        camera.position.set(dist * 0.75, size.y * 0.7 + dist * 0.35, dist * 0.75);
+        controls.update();
+        statusEl.textContent = partsMeta.length + ' parts ready · Drag to rotate';
+      }
+    }, undefined, () => {
+      statusEl.textContent = 'Error loading part ' + p.key;
+    });
+  });
+
+  const slider = document.getElementById('explode-slider');
+  const toggle = document.getElementById('explode-toggle');
+  function applyExplode(frac) {
+    Object.values(meshes).forEach((m) => {
+      m.position.z = (m.userData.explodeZ || 0) * frac;
+    });
+  }
+  slider.addEventListener('input', () => {
+    const f = parseFloat(slider.value) / 100.0;
+    toggle.checked = f > 0.05;
+    applyExplode(f);
+  });
+  toggle.addEventListener('change', () => {
+    slider.value = toggle.checked ? '100' : '0';
+    applyExplode(toggle.checked ? 1.0 : 0.0);
+  });
+
+  document.querySelectorAll('.part-vis').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const m = meshes[cb.dataset.part];
+      if (m) m.visible = cb.checked;
+    });
+  });
+
+  function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate();
+}
+</script>

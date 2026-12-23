@@ -395,6 +395,83 @@ TEMPLATES["button_grid_handheld"] = ArchTemplate(
 )
 
 
+_register(
+    key="tubular_device",
+    name="Tubular / Cylindrical Device",
+    category="mechanical_tubular",
+    category_display="Mechanical · Tubular",
+    tagline="Multi-part cylindrical body, reservoir, threaded cap, O-ring seal, and mouthpiece",
+    description="Ideal for passive blow-through devices, bubble tubes, pens, inhalers, and cylindrical dispensers.",
+    nominal_w_mm=16.0,
+    nominal_h_mm=95.0,
+    nominal_d_mm=16.0,
+    regions=[
+        _reg(key="mouthpiece", label="Mouthpiece / Nozzle", component_category="nozzle", required=True, cx=0.50, cy=0.12, w_frac=0.55, h_frac=0.18),
+        _reg(key="mesh_ring", label="Mesh / Baffle Ring", component_category="mechanism", required=False, cx=0.50, cy=0.26, w_frac=0.55, h_frac=0.08),
+        _reg(key="reservoir", label="Body & Reservoir Tube", component_category="reservoir", required=True, cx=0.50, cy=0.56, w_frac=0.65, h_frac=0.46),
+        _reg(key="oring", label="O-Ring Seal", component_category="seal", required=True, cx=0.50, cy=0.82, w_frac=0.65, h_frac=0.05),
+        _reg(key="fill_cap", label="Threaded Fill Cap", component_category="cap", required=True, cx=0.50, cy=0.92, w_frac=0.70, h_frac=0.12),
+    ],
+    identity_cues=["slim cylindrical tube", "tapered mouthpiece", "threaded bottom fill cap", "clear Tritan reservoir"],
+)
+
+_register(
+    key="container_cap",
+    name="Multi-Part Container & Cap",
+    category="mechanical_container",
+    category_display="Mechanical · Container",
+    tagline="Closed-bottom vessel body, threaded lid, silicone gasket, and dispensing insert",
+    description="Ideal for refillable bottles, pods, jars, cartridges, and liquid/powder consumer containers.",
+    nominal_w_mm=42.0,
+    nominal_h_mm=110.0,
+    nominal_d_mm=42.0,
+    regions=[
+        _reg(key="lid", label="Threaded Cap / Lid", component_category="cap", required=True, cx=0.50, cy=0.14, w_frac=0.72, h_frac=0.18),
+        _reg(key="gasket", label="Silicone Gasket", component_category="seal", required=True, cx=0.50, cy=0.25, w_frac=0.65, h_frac=0.05),
+        _reg(key="insert", label="Dispensing Insert", component_category="mechanism", required=False, cx=0.50, cy=0.33, w_frac=0.60, h_frac=0.09),
+        _reg(key="vessel", label="Vessel Body", component_category="reservoir", required=True, cx=0.50, cy=0.68, w_frac=0.82, h_frac=0.58),
+    ],
+    identity_cues=["cylindrical vessel", "threaded screw lid", "child-resistant collar", "silicone gasket"],
+)
+
+_register(
+    key="handheld_mechanical",
+    name="Handheld Mechanical Assembly",
+    category="mechanical_handheld",
+    category_display="Mechanical · Handheld",
+    tagline="Ergonomic hollow body shell, snap-fit end cap, internal baffle, and tapered nozzle",
+    description="Ideal for non-electronic handheld tools, mechanical toys, squeeze dispensers, and passive assemblies.",
+    nominal_w_mm=38.0,
+    nominal_h_mm=120.0,
+    nominal_d_mm=28.0,
+    regions=[
+        _reg(key="nozzle", label="Tapered Nozzle Tip", component_category="nozzle", required=True, cx=0.50, cy=0.14, w_frac=0.45, h_frac=0.20),
+        _reg(key="baffle", label="Internal Baffle", component_category="mechanism", required=False, cx=0.50, cy=0.38, w_frac=0.72, h_frac=0.08),
+        _reg(key="grip", label="Ergonomic Body Shell", component_category="body", required=True, cx=0.50, cy=0.62, w_frac=0.82, h_frac=0.46),
+        _reg(key="end_cap", label="Snap-Fit End Cap", component_category="cap", required=True, cx=0.50, cy=0.92, w_frac=0.82, h_frac=0.10),
+    ],
+    identity_cues=["ergonomic grip housing", "snap-fit end cap", "tapered output nozzle"],
+)
+
+_register(
+    key="custom_mechanical",
+    name="Custom Mechanical Breakdown",
+    category="mechanical_custom",
+    category_display="Mechanical · Custom",
+    tagline="Parametric multi-part mechanical assembly synced to your specification dimensions",
+    description="Start from your spec's parsed dimensions and customize wall thickness, tolerances, threads, and 3D-print clearances.",
+    nominal_w_mm=24.0,
+    nominal_h_mm=100.0,
+    nominal_d_mm=24.0,
+    regions=[
+        _reg(key="top_part", label="Proximal / Top Part", component_category="nozzle", required=True, cx=0.50, cy=0.16, w_frac=0.65, h_frac=0.20),
+        _reg(key="main_body", label="Primary Housing / Body", component_category="body", required=True, cx=0.50, cy=0.54, w_frac=0.75, h_frac=0.48),
+        _reg(key="closure", label="Closure & Seal", component_category="cap", required=True, cx=0.50, cy=0.88, w_frac=0.72, h_frac=0.14),
+    ],
+    identity_cues=["parametric multi-part mechanical CAD", "3D-printable STL assembly"],
+)
+
+
 # ---------------------------------------------------------------------------
 # Lookup helpers
 # ---------------------------------------------------------------------------
@@ -419,6 +496,9 @@ def detect_matching_templates(idea: str) -> list[ArchTemplate]:
         "walkie_talkie": ["walkie talkie", "walkie-talkie", "radio", "communicator", "two-way", "push to talk"],
         "wearable_mask": ["mask", "face mask", "wearable", "helmet", "visor", "face shield"],
         "educational_handheld": ["math", "learning", "educational", "quiz", "spelling", "calculator", "game boy", "handheld game"],
+        "mechanical_tubular": ["bubble", "cigarette", "tube", "inhaler", "pen", "wand", "straw", "mouthpiece", "passive", "blow"],
+        "mechanical_container": ["bottle", "container", "jar", "pod", "cartridge", "dispenser", "cap", "reservoir"],
+        "mechanical_handheld": ["mechanical", "non-electronic", "nozzle", "tool", "baffle", "squeeze"],
     }
     matched_categories: set[str] = set()
     for cat, keywords in category_keywords.items():
