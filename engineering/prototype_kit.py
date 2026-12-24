@@ -22,6 +22,12 @@ from urllib.parse import quote_plus
 
 from specs.llm import get_provider
 from specs.llm.base import _extract_json
+from specs.services.safety_gate import (
+    analyze_product_safety,
+    build_safety_prompt_block,
+    get_safety_bench_tests,
+    get_safety_hardware_items,
+)
 
 from . import mechanical_cad as mcad
 from .models import (
@@ -372,6 +378,27 @@ def generate_prototype_kit(project, *, preserve_custom: bool = True) -> Prototyp
             })
             existing_names += " " + low
 
+    # Universal Safety & Misuse-Prevention Gate: ensure mandatory safety hardware for triggered hazards
+    safety_analysis = analyze_product_safety(project, spec_text=spec_text)
+    existing_buy_lower = " ".join(b["name"].lower() for b in buy_items)
+    if "bms" in existing_buy_lower or "pcm" in existing_buy_lower or "protection" in existing_buy_lower:
+        added_buy_keys.add("bms")
+    if "o-ring" in existing_buy_lower or "oring" in existing_buy_lower:
+        added_buy_keys.add("oring")
+    if "check valve" in existing_buy_lower or "duckbill" in existing_buy_lower:
+        added_buy_keys.add("valve")
+
+    for s_item in get_safety_hardware_items(
+        safety_analysis,
+        mating=mating,
+        existing_keys=added_buy_keys,
+        link_builder=build_supplier_links,
+    ):
+        s_key = s_item.pop("key", None)
+        buy_items.append(s_item)
+        if s_key:
+            added_buy_keys.add(s_key)
+
     # Persist Make & Buy items
     for idx, item in enumerate(make_items, start=1):
         PrototypeKitItem.objects.create(
@@ -521,6 +548,23 @@ def generate_prototype_kit(project, *, preserve_custom: bool = True) -> Prototyp
             ),
         ]
 
+    # Append hazard-specific misuse-prevention bench tests (deduplicated by topic)
+    existing_test_text = " ".join(f"{n} {p}".lower() for n, p, _ in tests)
+    for s_name, s_proc, s_crit in get_safety_bench_tests(safety_analysis, mating=mating):
+        low_name = s_name.lower()
+        if "anti-inhale" in low_name and "anti-inhale" in existing_test_text:
+            continue
+        if "leak" in low_name and "leak" in existing_test_text:
+            continue
+        if "choke-tube" in low_name and "choke-tube" in existing_test_text:
+            continue
+        if "thermal" in low_name and "thermal" in existing_test_text:
+            continue
+        if "pinch-point" in low_name and "pinch-point" in existing_test_text:
+            continue
+        tests.append((s_name, s_proc, s_crit))
+        existing_test_text += " " + low_name
+
     for idx, (name, proc, criteria) in enumerate(tests, start=1):
         PrototypeBenchTest.objects.create(
             kit=kit, order=idx, name=name, procedure=proc, pass_criteria=criteria
@@ -592,8 +636,10 @@ def enhance_kit_with_ai(project) -> tuple[bool, str]:
     existing_buy = [f"{i.name} ({i.standard_spec})" for i in kit.items.filter(kind=PrototypeKitItem.Kind.BUY_OFF_SHELF)]
 
     spec_excerpt = _gather_spec_text(project)[:2500]
+    safety_brief = build_safety_prompt_block(project, extra_text=spec_excerpt, mode="spec")
     user_prompt = (
         f"PRODUCT: {project.title} ({project.product_type})\n"
+        f"{safety_brief}\n\n"
         f"IDEA: {project.idea}\n"
         f"CAD MATING SPECS: {mating}\n"
         f"3D-PRINTED PARTS: {existing_make}\n"

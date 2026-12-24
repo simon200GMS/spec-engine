@@ -390,3 +390,56 @@ class FunctionalCadAndPrototypeKitTests(TestCase):
             self.assertIn("PRINT_SETTINGS.txt", names)
             self.assertIn("assembly.stl", names)
             self.assertIn("AS568-", zf.read("PROTOTYPE_SHOPPING_LIST.txt").decode("utf-8"))
+@override_settings(STORAGES={"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"}, "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}})
+class PrototypeKitSafetyGateIntegrationTests(TestCase):
+    """Verify Prototype Build Kit pulls in hazard-specific safety hardware & misuse bench tests."""
+
+    def setUp(self):
+        self.user = User.objects.create_superuser("pk_safety_user", "pk_safety@example.com", "pw")
+
+    def test_electronic_kids_toy_gets_choke_and_thermal_safety_tests_and_hardware(self):
+        from . import prototype_kit as pkit
+
+        toy = Product.objects.create(
+            title="Smart Toddler Cube",
+            idea="An educational kids toy cube for toddlers with magnetic blocks and a USB-C rechargeable lithium battery.",
+            owner=self.user,
+            product_type=Product.ProductType.ELECTRONIC,
+            product_type_override=True,
+            status=Product.Status.COMPLETE,
+        )
+        Specification.objects.create(
+            product=toy, currency="USD", target_unit_volume=5000, provider="mock", model_name="mock"
+        )
+        kit = pkit.generate_prototype_kit(toy)
+        test_names = [t.name for t in kit.bench_tests.all()]
+        buy_names = [i.name for i in kit.items.filter(kind="buy_off_shelf")]
+
+        self.assertTrue(any("Choke-Tube" in n for n in test_names), f"Missing choke test in {test_names}")
+        self.assertTrue(any("Battery Thermal" in n for n in test_names), f"Missing thermal test in {test_names}")
+        self.assertTrue(any("Safety Screws" in n for n in buy_names), f"Missing child safety screws in {buy_names}")
+        self.assertTrue(any("BMS" in n for n in buy_names), f"Missing BMS in {buy_names}")
+
+        # Verify Prototype Kit view renders the Safety & Misuse-Prevention Gate panel
+        req = RequestFactory().get(reverse("engineering:prototype_kit", args=[toy.pk]))
+        req.user = self.user
+        resp = eng_views.prototype_kit(req, toy.pk)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("Safety &amp; Misuse-Prevention Gate", html)
+        self.assertIn("Small-Parts Choke-Tube Compliance", html)
+
+    def test_spring_loaded_mechanism_gets_pinch_point_bench_test(self):
+        from . import prototype_kit as pkit
+
+        mech = Product.objects.create(
+            title="Folding Spring Latch",
+            idea="A spring-loaded folding mechanical hinge latch with trigger release. No electronics.",
+            owner=self.user,
+            product_type=Product.ProductType.MECHANICAL,
+            product_type_override=True,
+            status=Product.Status.COMPLETE,
+        )
+        kit = pkit.generate_prototype_kit(mech)
+        test_names = [t.name for t in kit.bench_tests.all()]
+        self.assertTrue(any("Pinch-Point" in n for n in test_names), f"Missing pinch test in {test_names}")

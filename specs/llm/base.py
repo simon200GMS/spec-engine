@@ -42,10 +42,10 @@ class LLMProvider(ABC):
         """
         return self.complete(system=system, user=user, max_tokens=max_tokens)
 
-    def generate_questions(self, idea: str) -> list[dict]:
+    def generate_questions(self, idea: str, safety_block: str = "") -> list[dict]:
         raw = self.complete(
             system=prompts.INTAKE_SYSTEM,
-            user=prompts.intake_user_prompt(idea),
+            user=prompts.intake_user_prompt(idea, safety_block=safety_block),
             max_tokens=1500,
         )
         data = _extract_json(raw)
@@ -60,11 +60,15 @@ class LLMProvider(ABC):
         return cleaned
 
     def generate_specification(
-        self, idea: str, qa_pairs: list[tuple[str, str]], volume: int
+        self,
+        idea: str,
+        qa_pairs: list[tuple[str, str]],
+        volume: int,
+        safety_block: str = "",
     ) -> dict:
         raw = self.complete(
             system=prompts.SPEC_SYSTEM,
-            user=prompts.spec_user_prompt(idea, qa_pairs, volume),
+            user=prompts.spec_user_prompt(idea, qa_pairs, volume, safety_block=safety_block),
             max_tokens=8000,
         )
         data = _extract_json(raw)

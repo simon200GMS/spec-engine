@@ -1152,6 +1152,7 @@ def assign_engineer(request, pk):
 # ---------------------------------------------------------------------------
 @role_required(*WORKSPACE)
 def prototype_kit(request, pk):
+    from specs.services.safety_gate import evaluate_spec_safety
     from . import mechanical_cad as mcad
     from . import prototype_kit as pkit
     from .models import PrototypeKitItem
@@ -1161,6 +1162,8 @@ def prototype_kit(request, pk):
     stats = pkit.get_kit_stats(kit)
     cad_params = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
     mating_specs = mcad.get_mating_specs(cad_params)
+    spec_text = pkit._gather_spec_text(project)
+    safety_gate = evaluate_spec_safety(project, spec_text)
 
     ctx.update({
         "kit": kit,
@@ -1170,6 +1173,7 @@ def prototype_kit(request, pk):
         "assembly_steps": list(kit.assembly_steps.all()),
         "bench_tests": list(kit.bench_tests.all()),
         "mating_specs": mating_specs,
+        "safety_gate": safety_gate,
         "has_mech_cad": project.is_mechanical or project.product_type == "hybrid" or (mcad.get_latest_params(project) is not None),
     })
     return render(request, "engineering/prototype_kit.html", ctx)

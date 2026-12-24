@@ -39,8 +39,12 @@ Return ONLY valid JSON, no prose, in exactly this shape:
 """
 
 
-def intake_user_prompt(idea: str) -> str:
-    return f"The business owner's product idea:\n\n\"\"\"\n{idea}\n\"\"\"\n\nReturn the clarifying questions as JSON."
+def intake_user_prompt(idea: str, safety_block: str = "") -> str:
+    parts = [f"The business owner's product idea:\n\n\"\"\"\n{idea}\n\"\"\"\n"]
+    if safety_block:
+        parts.append(safety_block + "\n")
+    parts.append("Return the clarifying questions as JSON.")
+    return "\n".join(parts)
 
 
 SPEC_SYSTEM = """\
@@ -119,12 +123,20 @@ placement plus step-by-step assembly sequence.
 """
 
 
-def spec_user_prompt(idea: str, qa_pairs: list[tuple[str, str]], volume: int) -> str:
+def spec_user_prompt(
+    idea: str,
+    qa_pairs: list[tuple[str, str]],
+    volume: int,
+    safety_block: str = "",
+) -> str:
     lines = [f'The business owner\'s product idea:\n\n"""\n{idea}\n"""\n']
     if qa_pairs:
         lines.append("Clarifying answers provided by the owner:")
         for q, a in qa_pairs:
             lines.append(f"- Q: {q}\n  A: {a or '(no answer given — use a sensible default)'}")
+        lines.append("")
+    if safety_block:
+        lines.append(safety_block)
         lines.append("")
     lines.append(
         f"Base the cost estimate on an annual production volume of {volume:,} units. "

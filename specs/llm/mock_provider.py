@@ -122,7 +122,7 @@ class MockProvider(LLMProvider):
             "for project-specific analysis grounded in your live BOM and components.)_"
         )
 
-    def generate_questions(self, idea: str) -> list[dict]:
+    def generate_questions(self, idea: str, safety_block: str = "") -> list[dict]:
         return [
             {
                 "question": "What retail price are you targeting?",
@@ -399,7 +399,11 @@ class MockProvider(LLMProvider):
             return _mock_generic_firmware(name)
 
     def generate_specification(
-        self, idea: str, qa_pairs: list[tuple[str, str]], volume: int
+        self,
+        idea: str,
+        qa_pairs: list[tuple[str, str]],
+        volume: int,
+        safety_block: str = "",
     ) -> dict:
         title = _titlecase_idea(idea)
         text = idea.lower() + " " + " ".join(a.lower() for _, a in qa_pairs)

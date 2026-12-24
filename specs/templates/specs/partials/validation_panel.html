@@ -42,6 +42,41 @@
   </div>
   {% endif %}
 
+  {% if validation_report.safety and validation_report.safety.hazards %}
+  <div style="margin-top:12px;padding:12px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <strong style="font-size:13px;">🛡️ Safety &amp; Misuse-Prevention Gate</strong>
+        <span class="meta" style="font-size:12px;">
+          {{ validation_report.safety.passed_count }}/{{ validation_report.safety.total_safeguards }} mandatory safeguards built into spec
+        </span>
+      </div>
+      {% if validation_report.safety.status == "pass" %}
+        <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#dcfce7;color:#166534;">ALL SAFEGUARDS PRESENT</span>
+      {% elif validation_report.safety.status == "warn" %}
+        <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#fef3c7;color:#92400e;">{{ validation_report.safety.missing_count }} MISSING</span>
+      {% else %}
+        <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#fee2e2;color:#991b1b;">{{ validation_report.safety.missing_count }} MISSING — ACTION REQUIRED</span>
+      {% endif %}
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      {% for haz in validation_report.safety.hazards %}
+      <div style="padding:8px 10px;border-radius:6px;background:#fff;border:1px solid #e2e8f0;">
+        <div style="font-size:13px;font-weight:600;color:#0f172a;">{{ haz.icon }} {{ haz.name }}</div>
+        <div style="font-size:12px;color:#475569;margin-top:2px;"><strong>Foreseeable misuse:</strong> {{ haz.misuse }}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+          {% for sg in haz.safeguards %}
+            <span title="{{ sg.requirement }}" style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid {% if sg.passed %}#bbf7d0;background:#f0fdf4;color:#166534{% else %}#fecaca;background:#fef2f2;color:#991b1b{% endif %};">
+              {% if sg.passed %}✔{% else %}✖{% endif %} {{ sg.title }}
+            </span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
   <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
     {% for chk in validation_report.checks %}
       <div style="padding:8px 12px;border-radius:6px;border:1px solid {% if chk.severity == 'fail' %}#fecaca;background:#fef2f2{% elif chk.severity == 'warning' %}#fde68a;background:#fffbeb{% else %}#bbf7d0;background:#f0fdf4{% endif %};">

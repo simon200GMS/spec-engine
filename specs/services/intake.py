@@ -6,6 +6,7 @@ from django.db import transaction
 
 from ..llm import get_provider
 from ..models import ClarifyingQuestion, Product
+from .safety_gate import build_safety_prompt_block
 
 
 @transaction.atomic
@@ -13,10 +14,12 @@ def generate_clarifying_questions(product: Product, provider_name: str | None = 
     """Generate and persist clarifying questions for a product.
 
     Replaces any existing (unanswered) question set and moves the product into
-    the INTAKE state. Returns the created questions.
+    the INTAKE state. Injects the universal Safety & Misuse-Prevention brief so
+    foreseeable real-world hazards are addressed from step 1.
     """
     provider = get_provider(provider_name)
-    questions = provider.generate_questions(product.idea)
+    safety_block = build_safety_prompt_block(product, mode="intake")
+    questions = provider.generate_questions(product.idea, safety_block=safety_block)
 
     product.questions.all().delete()
     created = [

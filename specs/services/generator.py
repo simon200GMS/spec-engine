@@ -19,6 +19,7 @@ from ..models import (
     SpecSection,
 )
 from ..prompts import SECTION_KEYS
+from .safety_gate import build_safety_prompt_block, evaluate_spec_safety
 from .validator import detect_product_type, validate_specification
 
 _VALID_PRIORITIES = {c[0] for c in Feature.Priority.choices}
@@ -56,7 +57,7 @@ def _snapshot_prior_spec(product: Product) -> int:
         generated_at=old.generated_at,
         provider=old.provider,
         model_name=old.model_name,
-        bom_total=old.bom_total,
+        bom_total=old.bom_unit_cost,
         amortized_unit_cost=old.amortized_unit_cost,
         answers_snapshot=answers_snapshot,
         validation_status=(old.validation_report or {}).get("status", ""),
@@ -81,13 +82,14 @@ def build_specification(
     product: Product,
     provider_name: str | None = None,
     correction_notes: str | None = None,
+    safety_block: str | None = None,
 ) -> Specification:
     """Call the LLM provider and persist a complete Specification.
 
     Any existing specification for the product is archived in SpecRevisionSnapshot
-    and replaced with an incremented revision number. Automatically detects
-    product_type (unless overridden), runs the Engineering Validator, and seeds
-    the engineering BOM if empty.
+    and replaced with an incremented revision number. Injects the universal
+    Safety & Misuse-Prevention brief up front, detects product_type (unless
+    overridden), runs the Engineering Validator, and seeds the engineering BOM.
     """
     provider = get_provider(provider_name)
 
@@ -100,8 +102,19 @@ def build_specification(
             correction_notes,
         ))
 
+    resolved_safety_block = (
+        safety_block
+        if safety_block is not None
+        else build_safety_prompt_block(product, extra_text=correction_notes or "", mode="spec")
+    )
+
     volume_default = 10000
-    data = provider.generate_specification(product.idea, qa_pairs, volume_default)
+    data = provider.generate_specification(
+        product.idea,
+        qa_pairs,
+        volume_default,
+        safety_block=resolved_safety_block,
+    )
 
     prior_revision = _snapshot_prior_spec(product)
 
@@ -203,17 +216,34 @@ def build_specification(
 
 
 def fix_specification_issues(product: Product, provider_name: str | None = None) -> Specification:
-    """Regenerate a new specification revision specifically fixing all validation issues."""
+    """Regenerate a new specification revision specifically fixing all validation & safety issues."""
     if not product.has_specification:
         return build_specification(product, provider_name=provider_name)
 
-    report = product.specification.validation_report or validate_specification(product.specification)
+    spec = product.specification
+    report = spec.validation_report or validate_specification(spec)
     issues = [c for c in report.get("checks", []) if c.get("severity") in ("fail", "warning")]
-    if not issues:
-        # Still allow regeneration with explicit verification note
-        notes = "Verify all dimensions, volumes, mechanical callouts, and per-unit BOM math."
+
+    safety_report = report.get("safety")
+    if not safety_report:
+        full_text = "\n".join(
+            [product.idea or ""]
+            + [s.body or "" for s in spec.sections.all()]
+            + [f"{b.component} {b.description}" for b in spec.bom_items.all()]
+        )
+        safety_report = evaluate_spec_safety(product, full_text)
+
+    missing_safeguards = list(safety_report.get("missing_items") or [])
+    safety_block = build_safety_prompt_block(
+        product,
+        mode="fix",
+        missing_safeguards=missing_safeguards,
+    )
+
+    if not issues and not missing_safeguards:
+        notes = "Verify all dimensions, volumes, mechanical callouts, physical safety safeguards, and per-unit BOM math."
     else:
-        lines = ["Fix EVERY engineering validation issue below in this new revision:"]
+        lines = ["Fix EVERY engineering validation & safety issue below in this new revision:"]
         for idx, iss in enumerate(issues, 1):
             lines.append(
                 f"{idx}. [{iss['severity'].upper()}] {iss['title']}: {iss['detail']} "
@@ -221,4 +251,9 @@ def fix_specification_issues(product: Product, provider_name: str | None = None)
             )
         notes = "\n".join(lines)
 
-    return build_specification(product, provider_name=provider_name, correction_notes=notes)
+    return build_specification(
+        product,
+        provider_name=provider_name,
+        correction_notes=notes,
+        safety_block=safety_block,
+    )

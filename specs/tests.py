@@ -135,3 +135,145 @@ class ValidatorAndEditAnswersTests(TestCase):
         self.assertIn("?edit=1", html)
         self.assertIn("Engineering Validation", html)
         self.assertIn("Physically impossible reservoir volume", html)
+class SafetyMisuseGateTests(TestCase):
+    """Tests for the universal Safety & Misuse-Prevention Gate across all 5 hazard classes."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="safety_tester", password="pw")
+        self.rf = RequestFactory()
+
+    def test_bubble_cigarette_triggers_mouth_aspiration_and_chemical_leak(self):
+        from .services.safety_gate import analyze_product_safety, evaluate_spec_safety
+
+        p = Product.objects.create(
+            title="BubbleCig",
+            idea="A cigarette-shaped pocket bubble solution blower you puff with your lips to blow soap bubbles. No electronics.",
+            owner=self.user,
+        )
+        analysis = analyze_product_safety(p)
+        keys = set(analysis["hazard_keys"])
+        self.assertIn("mouth_fluid_aspiration", keys)
+        self.assertIn("chemical_skin_leak", keys)
+        self.assertNotIn("battery_thermal_electrical", keys)
+
+        # Naive spec without anti-inhale valve or isolated airway must FAIL
+        naive_spec = (
+            "The user puts the cigarette tube to their lips and blows through the soap liquid chamber "
+            "to create bubbles from the open nozzle. Includes an inhalation end cap."
+        )
+        ev_fail = evaluate_spec_safety(p, naive_spec)
+        self.assertEqual(ev_fail["status"], "fail")
+        self.assertGreater(ev_fail["critical_missing_count"], 0)
+
+        # Safe spec with all physical safeguards must PASS
+        safe_spec = (
+            "Blow-only design (do not inhale). Features a food-grade silicone duckbill one-way "
+            "anti-inhale check valve, a physically isolated coaxial airway separated from the liquid "
+            "reservoir, FDA 21 CFR food-grade Tritan & silicone mouth surfaces, double-barrier "
+            "AS568 silicone O-ring seal with positive-stop threaded cap, spill-resistant refill port, "
+            "and non-toxic skin- and eye-safe bubble solution with SDS documentation."
+        )
+        ev_pass = evaluate_spec_safety(p, safe_spec)
+        self.assertEqual(ev_pass["status"], "pass")
+        self.assertEqual(ev_pass["missing_count"], 0)
+
+    def test_triggers_child_battery_and_mechanical_pinch_hazards(self):
+        from .services.safety_gate import analyze_product_safety
+
+        kids_toy = Product.objects.create(
+            title="Tixxo Cube",
+            idea="An educational kids toy cube for toddlers aged 3+ with magnetic tiles and a rechargeable lithium battery.",
+            owner=self.user,
+        )
+        kids_keys = set(analyze_product_safety(kids_toy)["hazard_keys"])
+        self.assertIn("child_choking_ingestion", kids_keys)
+        self.assertIn("battery_thermal_electrical", kids_keys)
+
+        elec_gadget = Product.objects.create(
+            title="Heated Mug",
+            idea="USB-C rechargeable heated travel mug with ESP32 microcontroller and Li-Po battery pack.",
+            owner=self.user,
+        )
+        elec_keys = set(analyze_product_safety(elec_gadget)["hazard_keys"])
+        self.assertIn("battery_thermal_electrical", elec_keys)
+
+        spring_mech = Product.objects.create(
+            title="Spring Clamp",
+            idea="A spring-loaded folding mechanical trigger latch with pressurized piston release. No electronics.",
+            owner=self.user,
+        )
+        spring_keys = set(analyze_product_safety(spring_mech)["hazard_keys"])
+        self.assertIn("mechanical_pinch_pressure", spring_keys)
+        self.assertNotIn("battery_thermal_electrical", spring_keys)
+
+    def test_safety_prompt_block_injected_into_intake_spec_and_ai_fix(self):
+        from unittest.mock import patch
+        from .services.generator import build_specification, fix_specification_issues
+        from .services.intake import generate_clarifying_questions
+
+        p = Product.objects.create(
+            title="SmokeFree Bubbles",
+            idea="A cigarette-shaped bubble solution tube you blow through your mouth to make bubbles.",
+            owner=self.user,
+        )
+
+        captured_prompts = []
+
+        class SpyProvider:
+            name = "spy"
+            model_name = "spy-v1"
+
+            def generate_questions(self, idea, safety_block=""):
+                from . import prompts
+                full = prompts.intake_user_prompt(idea, safety_block=safety_block)
+                captured_prompts.append(("intake", safety_block, full))
+                return [{"question": "How will accidental inhalation be prevented?", "helptext": "Safety first."}]
+
+            def generate_specification(self, idea, qa_pairs, volume, safety_block=""):
+                from . import prompts
+                full = prompts.spec_user_prompt(idea, qa_pairs, volume, safety_block=safety_block)
+                captured_prompts.append(("spec", safety_block, full))
+                return {
+                    "title": "SmokeFree Bubbles",
+                    "currency": "USD",
+                    "target_unit_volume": 10000,
+                    "sections": {
+                        "overview": "Passive blow-through cigarette-shaped bubble tube (no electronics).",
+                        "hardware_requirements": "Open liquid tube 95 x 16 mm with 1.2 mm wall and 5 mL bubble solution.",
+                        "compliance": "General consumer safety.",
+                    },
+                    "features": [{"name": "Blow bubbles", "description": "Produces bubbles", "priority": "must"}],
+                    "bom": [{"component": "Tube body", "description": "Plastic tube", "category": "Enclosure", "quantity": 1, "unit_cost": 0.40}],
+                    "cost_lines": [{"label": "Assembly", "category": "assembly", "basis": "per_unit", "amount": 0.25}],
+                }
+
+        spy = SpyProvider()
+        with patch("specs.services.intake.get_provider", return_value=spy), \
+             patch("specs.services.generator.get_provider", return_value=spy):
+            generate_clarifying_questions(p)
+            spec = build_specification(p)
+            # Validator must have flagged missing anti-inhale / safety safeguards
+            self.assertIn("safety", spec.validation_report)
+            self.assertEqual(spec.validation_report["safety"]["status"], "fail")
+            safety_checks = [
+                c for c in spec.validation_report["checks"]
+                if c["category"] == "Safety & Misuse-Prevention"
+            ]
+            self.assertTrue(any(c["severity"] == "fail" for c in safety_checks))
+
+            # Now run AI Fix and verify missing safeguards are injected into the fix prompt
+            fix_specification_issues(p)
+
+        self.assertEqual(len(captured_prompts), 3)
+        # 1. Intake prompt
+        self.assertEqual(captured_prompts[0][0], "intake")
+        self.assertIn("MANDATORY SAFETY & MISUSE-PREVENTION DESIGN BRIEF", captured_prompts[0][2])
+        self.assertIn("One-Way Anti-Inhale Check Valve", captured_prompts[0][2])
+        # 2. Spec prompt
+        self.assertEqual(captured_prompts[1][0], "spec")
+        self.assertIn("MANDATORY SAFETY & MISUSE-PREVENTION DESIGN BRIEF", captured_prompts[1][2])
+        self.assertIn("Physically Isolated Airway", captured_prompts[1][2])
+        # 3. AI Fix prompt
+        self.assertEqual(captured_prompts[2][0], "spec")
+        self.assertIn("CURRENTLY MISSING SAFEGUARDS THAT MUST BE ADDED", captured_prompts[2][2])
+        self.assertIn("One-Way Anti-Inhale Check Valve", captured_prompts[2][2])

@@ -13,6 +13,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from ..models import Product, Specification
+from .safety_gate import evaluate_spec_safety
 
 # ---------------------------------------------------------------------------
 # 1. Product-type auto-detection
@@ -494,6 +495,57 @@ def _check_bom_math(spec: Specification) -> tuple[list[dict[str, Any]], dict[str
 
 
 # ---------------------------------------------------------------------------
+# 6. Universal Safety & Misuse-Prevention Gate Check
+# ---------------------------------------------------------------------------
+def _check_safety_and_misuse(spec: Specification) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    sections = [s.body or "" for s in spec.sections.all()]
+    features = [f"{f.name} {f.description}" for f in spec.features.all()]
+    bom = [f"{b.component} {b.category} {b.description}" for b in spec.bom_items.all()]
+    full_text = "\n".join([spec.product.idea or ""] + sections + features + bom)
+
+    safety = evaluate_spec_safety(spec.product, full_text)
+    checks: list[dict[str, Any]] = []
+
+    if not safety["hazards"]:
+        checks.append({
+            "id": "safety_gate_none",
+            "category": "Safety & Misuse-Prevention",
+            "severity": "pass",
+            "title": "No high-risk physical misuse hazard classes triggered",
+            "detail": "Baseline non-toxic materials and rounded-edge guidance applies.",
+            "suggestion": "",
+        })
+        return checks, safety
+
+    for haz in safety["hazards"]:
+        total = len(haz["safeguards"])
+        missing_titles = [s["title"] for s in haz["safeguards"] if not s["passed"]]
+
+        if haz["status"] == "pass":
+            checks.append({
+                "id": f"safety_{haz['key']}_ok",
+                "category": "Safety & Misuse-Prevention",
+                "severity": "pass",
+                "title": f"{haz['name']}: all {total} mandatory safeguards present",
+                "detail": f"Foreseeable misuse mitigated: {haz['misuse']}",
+                "suggestion": "",
+            })
+        else:
+            severity = "fail" if haz["status"] == "fail" else "warning"
+            bullet_fixes = "; ".join(haz["missing_items"])
+            checks.append({
+                "id": f"safety_{haz['key']}_missing",
+                "category": "Safety & Misuse-Prevention",
+                "severity": severity,
+                "title": f"{haz['name']}: missing {len(missing_titles)}/{total} safeguard(s) ({', '.join(missing_titles)})",
+                "detail": f"Foreseeable misuse: {haz['misuse']}",
+                "suggestion": f"Add mandatory physical safeguards to the spec & BOM: {bullet_fixes}",
+            })
+
+    return checks, safety
+
+
+# ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 def validate_specification(spec: Specification, save: bool = True) -> dict[str, Any]:
@@ -507,6 +559,8 @@ def validate_specification(spec: Specification, save: bool = True) -> dict[str, 
     checks.extend(_check_mechanical_completeness(spec, product_type))
     bom_checks, bom_math = _check_bom_math(spec)
     checks.extend(bom_checks)
+    safety_checks, safety_report = _check_safety_and_misuse(spec)
+    checks.extend(safety_checks)
 
     fails = sum(1 for c in checks if c["severity"] == "fail")
     warnings = sum(1 for c in checks if c["severity"] == "warning")
@@ -525,6 +579,7 @@ def validate_specification(spec: Specification, save: bool = True) -> dict[str, 
         "counts": {"fail": fails, "warning": warnings, "pass": passes},
         "geometry": geometry,
         "bom_math": bom_math,
+        "safety": safety_report,
         "checks": checks,
     }
 
