@@ -51,6 +51,7 @@ class AnthropicProvider(LLMProvider):
         except Exception as exc:  # pragma: no cover - network/SDK errors
             raise LLMError(f"Anthropic API call failed: {exc}") from exc
 
+        self.last_stop_reason = getattr(message, "stop_reason", "") or ""
         parts = [block.text for block in message.content if block.type == "text"]
         text = "".join(parts).strip()
         if not text:

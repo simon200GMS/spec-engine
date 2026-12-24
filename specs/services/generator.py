@@ -27,6 +27,156 @@ _VALID_BASES = {c[0] for c in CostLineItem.Basis.choices}
 _VALID_COST_CATEGORIES = {c[0] for c in CostLineItem.Category.choices}
 
 
+_FEATURE_KEYS = ("features", "key_features", "product_features", "feature_list", "features_list")
+_BOM_KEYS = (
+    "bom", "bom_items", "bill_of_materials", "bill_of_material", "BOM",
+    "materials", "bom_lines", "components",
+)
+_COST_KEYS = (
+    "cost_lines", "cost_breakdown", "manufacturing_cost_breakdown",
+    "manufacturing_costs", "costs", "cost_items",
+)
+
+
+def _as_list(value) -> list:
+    """Coerce list / dict-of-items / newline string into a list."""
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        out = []
+        for k, v in value.items():
+            if isinstance(v, dict):
+                item = dict(v)
+                item.setdefault("name", k)
+                item.setdefault("component", k)
+                out.append(item)
+            elif isinstance(v, (str, int, float)):
+                out.append({"name": str(k), "component": str(k), "description": str(v)})
+        return out
+    if isinstance(value, str):
+        return [ln.strip(" -*\t") for ln in value.splitlines() if ln.strip(" -*\t")]
+    return []
+
+
+def _pick_list(data: dict, keys: tuple[str, ...]) -> list:
+    if not isinstance(data, dict):
+        return []
+    for container in (data, data.get("outputs"), data.get("specification"), data.get("spec")):
+        if not isinstance(container, dict):
+            continue
+        for k in keys:
+            items = _as_list(container.get(k))
+            if items:
+                return items
+    return []
+
+
+def _norm_feature(f) -> dict | None:
+    if isinstance(f, str):
+        name, _, desc = f.partition(":")
+        return {"name": name.strip(), "description": desc.strip(), "priority": "must"} if name.strip() else None
+    if not isinstance(f, dict):
+        return None
+    name = f.get("name") or f.get("feature") or f.get("title") or f.get("feature_name") or ""
+    desc = f.get("description") or f.get("details") or f.get("detail") or f.get("summary") or ""
+    if not str(name).strip() and str(desc).strip():
+        name = str(desc).strip()[:80]
+    return {
+        "name": str(name).strip(),
+        "description": str(desc).strip(),
+        "priority": str(f.get("priority") or "must").strip().lower(),
+    }
+
+
+def _norm_bom(b) -> dict | None:
+    if isinstance(b, str):
+        return {"component": b.strip(), "description": "", "category": "", "quantity": 1, "unit_cost": 0}
+    if not isinstance(b, dict):
+        return None
+    comp = (
+        b.get("component") or b.get("name") or b.get("part") or b.get("item")
+        or b.get("part_name") or b.get("description") or ""
+    )
+    cost = b.get("unit_cost")
+    if cost is None:
+        cost = b.get("unit_cost_usd", b.get("cost", b.get("price", b.get("unit_price", 0))))
+    if isinstance(cost, str):
+        cost = cost.replace("$", "").replace(",", "").strip() or 0
+    return {
+        "component": str(comp).strip(),
+        "description": str(b.get("description") or b.get("spec") or b.get("notes") or "").strip(),
+        "category": str(b.get("category") or b.get("type") or "").strip(),
+        "quantity": b.get("quantity", b.get("qty", 1)),
+        "unit_cost": cost,
+        "supplier_hint": str(b.get("supplier_hint") or b.get("supplier") or "").strip(),
+    }
+
+
+def _norm_cost(c) -> dict | None:
+    if not isinstance(c, dict):
+        return None
+    label = c.get("label") or c.get("name") or c.get("item") or c.get("category") or ""
+    amount = c.get("amount", c.get("cost", c.get("value", 0)))
+    if isinstance(amount, str):
+        amount = amount.replace("$", "").replace(",", "").strip() or 0
+    return {
+        "label": str(label).strip(),
+        "category": str(c.get("category") or "other").strip().lower(),
+        "basis": str(c.get("basis") or "per_unit").strip().lower(),
+        "amount": amount,
+        "notes": str(c.get("notes") or c.get("description") or "").strip(),
+    }
+
+
+def _spec_summary_text(data: dict) -> str:
+    sections = data.get("sections") if isinstance(data, dict) else None
+    if not isinstance(sections, dict):
+        return ""
+    parts = []
+    for key in SECTION_KEYS:
+        body = sections.get(key)
+        if isinstance(body, str) and body.strip():
+            parts.append(f"## {key}\n{body.strip()[:2500]}")
+    return "\n\n".join(parts)
+
+
+def _complete_missing_arrays(provider, product: Product, data: dict, volume: int) -> dict:
+    """If features or BOM came back empty, ask the provider once for just those arrays."""
+    feats = _pick_list(data, _FEATURE_KEYS)
+    bom = _pick_list(data, _BOM_KEYS)
+    if feats and bom:
+        return data
+    fn = getattr(provider, "generate_features_and_bom", None)
+    if not callable(fn) or getattr(provider, "name", "") == "mock":
+        return data
+    try:
+        extra = fn(
+            product.idea,
+            _spec_summary_text(data),
+            volume,
+            need_features=not feats,
+            need_bom=not bom,
+        )
+    except Exception:
+        return data
+    if not isinstance(extra, dict):
+        return data
+    merged = dict(data)
+    if not feats:
+        extra_feats = _pick_list(extra, _FEATURE_KEYS)
+        if extra_feats:
+            merged["features"] = extra_feats
+    if not bom:
+        extra_bom = _pick_list(extra, _BOM_KEYS)
+        if extra_bom:
+            merged["bom"] = extra_bom
+    if not _pick_list(data, _COST_KEYS):
+        extra_costs = _pick_list(extra, _COST_KEYS)
+        if extra_costs:
+            merged["cost_lines"] = extra_costs
+    return merged
+
+
 def _money(value, default="0") -> Decimal:
     try:
         return Decimal(str(value)).quantize(Decimal("0.01"))
@@ -118,7 +268,10 @@ def build_specification(
 
     prior_revision = _snapshot_prior_spec(product)
 
+    if not isinstance(data, dict):
+        data = {}
     volume = _int(data.get("target_unit_volume"), volume_default) or volume_default
+    data = _complete_missing_arrays(provider, product, data, volume)
     spec = Specification.objects.create(
         product=product,
         currency=(data.get("currency") or settings.DEFAULT_CURRENCY)[:8],
@@ -141,10 +294,16 @@ def build_specification(
         )
 
     # 2) Features (output #3).
-    for order, f in enumerate(data.get("features") or []):
-        name = (f.get("name") or "").strip()
+    feat_order = 0
+    for f in _pick_list(data, _FEATURE_KEYS):
+        f = _norm_feature(f)
+        if not f:
+            continue
+        name = f["name"]
         if not name:
             continue
+        order = feat_order
+        feat_order += 1
         priority = f.get("priority", "must")
         if priority not in _VALID_PRIORITIES:
             priority = "must"
@@ -157,10 +316,16 @@ def build_specification(
         )
 
     # 3) Bill of materials (output #8).
-    for order, b in enumerate(data.get("bom") or []):
-        component = (b.get("component") or "").strip()
+    bom_order = 0
+    for b in _pick_list(data, _BOM_KEYS):
+        b = _norm_bom(b)
+        if not b:
+            continue
+        component = b["component"]
         if not component:
             continue
+        order = bom_order
+        bom_order += 1
         BillOfMaterialsItem.objects.create(
             specification=spec,
             order=order,
@@ -173,10 +338,16 @@ def build_specification(
         )
 
     # 4) Manufacturing cost breakdown (output #7).
-    for order, c in enumerate(data.get("cost_lines") or []):
-        label = (c.get("label") or "").strip()
+    cost_order = 0
+    for c in _pick_list(data, _COST_KEYS):
+        c = _norm_cost(c)
+        if not c:
+            continue
+        label = c["label"]
         if not label:
             continue
+        order = cost_order
+        cost_order += 1
         cat = c.get("category", "other")
         if cat not in _VALID_COST_CATEGORIES:
             cat = "other"

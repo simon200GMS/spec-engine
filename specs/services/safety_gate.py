@@ -414,6 +414,63 @@ _CHEMICAL_LIQUID_CUES = (
 )
 
 
+# Negated battery / electronics phrases must never count as a positive battery mention.
+_NEGATED_POWER_RE = re.compile(
+    r"\b(?:no|without|zero|not|non)[\s\-]+(?:batter(?:y|ies)|electronics?|electrical|power|pcb|pcba|cells?|firmware|software|microcontroller|mcu|charging)\b"
+    r"|\bbatter(?:y|ies)[\s\-]?(?:free|less)\b"
+    r"|\bno\s+(?:need\s+for\s+)?(?:lithium|li[\s\-]?po|lipo|li[\s\-]?ion|coin\s+cells?|button\s+cells?)\b"
+    r"|\b(?:does\s+not|doesn't|do\s+not|don't)\s+(?:use|require|contain|include|have)\s+(?:any\s+)?(?:batter(?:y|ies)|electronics?)\b"
+    r"|\bnon[\s\-]?electronic\b|\belectronics?[\s\-]?free\b|\bpassive(?:ly)?\s+(?:mechanical|design|device)\b"
+    r"|\bwithout\s+(?:any\s+)?(?:batter(?:y|ies)|electronics?)\b"
+    r"|\b(?:firmware|software)[\s\-]?free\b",
+    re.IGNORECASE,
+)
+
+# Positive, explicit battery / cell mentions (checked after negations are removed).
+_POSITIVE_BATTERY_RE = re.compile(
+    r"\bbatter(?:y|ies)\b|\bcoin[\s\-]?cells?\b|\bbutton[\s\-]?cells?\b|\bcr20\d\d\b|\bcr16\d\d\b|"
+    r"\bli[\s\-]?po\b|\blipo\b|\bli[\s\-]?ion\b|\blithium\b|\brechargeable\b|"
+    r"\b(?:aa|aaa)\s+(?:batter|cell)|\b(?:1|2|3|4)x\s*(?:aa|aaa)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_power_negations(text_low: str) -> str:
+    return _NEGATED_POWER_RE.sub(" ", text_low)
+
+
+def product_has_battery_or_electronics(
+    product: Any,
+    text_low: str,
+    elec_hits: list[str] | None = None,
+) -> bool:
+    """True only when the product really has batteries / electronics.
+
+    * Explicit positive mention of a battery / coin / button / AA / AAA / Li-Po cell,
+      or another electronics cue, AFTER removing negations such as "no batteries",
+      "battery-free", "non-electronic".
+    * OR the product is classified electronic/hybrid (unless the text explicitly
+      says it is passive / battery-free AND there is no positive battery mention).
+    A Mechanical / Passive product that merely mentions a "child-resistant cap"
+    therefore never requires a battery-compartment safeguard.
+    """
+    cleaned = _strip_power_negations(text_low or "")
+    positive_battery = bool(_POSITIVE_BATTERY_RE.search(cleaned))
+    if elec_hits is None:
+        elec_hits = _match_cues(cleaned, _BATTERY_ELEC_CUES)
+    else:
+        elec_hits = _match_cues(cleaned, _BATTERY_ELEC_CUES)
+    explicitly_passive = any(p in (text_low or "") for p in _PASSIVE_OVERRIDE_CUES) or bool(
+        _NEGATED_POWER_RE.search(text_low or "")
+    )
+    if positive_battery or elec_hits:
+        return True
+    ptype = (getattr(product, "product_type", "") or "") if product is not None else ""
+    if ptype in ("electronic", "hybrid") and not explicitly_passive:
+        return True
+    return False
+
+
 def _match_cues(text_low: str, cues: tuple[str, ...]) -> list[str]:
     matched = []
     for cue in cues:
@@ -508,10 +565,8 @@ def analyze_product_safety(
 
     # 2. Children's / Small Parts / Choking / Button Battery
     child_hits = _match_cues(low, _CHILD_CUES)
-    elec_hits = _match_cues(low, _BATTERY_ELEC_CUES)
-    has_battery_context = bool(elec_hits) or (
-        (has_spec or ptype_override) and ptype in ("electronic", "hybrid") and not is_explicitly_passive
-    )
+    elec_hits = _match_cues(_strip_power_negations(low), _BATTERY_ELEC_CUES)
+    has_battery_context = product_has_battery_or_electronics(product, low, elec_hits)
     if child_hits:
         h = _HAZARD_BY_KEY["child_choking_ingestion"]
         safeguards = []
@@ -534,9 +589,7 @@ def analyze_product_safety(
         })
 
     # 3. Battery / Electrical / Thermal / Charging
-    if (elec_hits and not is_explicitly_passive) or (
-        (has_spec or ptype_override) and ptype in ("electronic", "hybrid") and not is_explicitly_passive
-    ):
+    if has_battery_context:
         h = _HAZARD_BY_KEY["battery_thermal_electrical"]
         cues = sorted(set(elec_hits))[:8] or [f"product_type:{ptype}"]
         triggered.append({
@@ -602,6 +655,7 @@ def analyze_product_safety(
         "triggered": triggered,
         "hazard_keys": [h["key"] for h in triggered],
         "has_hazards": bool(triggered),
+        "has_battery_or_electronics": has_battery_context,
     }
 
 
@@ -782,11 +836,18 @@ def get_safety_bench_tests(
         ))
 
     if "child_choking_ingestion" in keys:
-        tests.append((
-            "Choke-Tube & Drop Retention Test (Child Safety)",
-            "Drop the assembled prototype 4 times from 1.0 m onto a hard floor, attempt to pry detachable parts and battery door by hand, and check any loose part against a 31.7 mm small-parts choke cylinder.",
-            "Zero small parts detach (<31.7 mm); battery door stays screw-locked and intact.",
-        ))
+        if safety_analysis.get("has_battery_or_electronics"):
+            tests.append((
+                "Choke-Tube & Drop Retention Test (Child Safety)",
+                "Drop the assembled prototype 4 times from 1.0 m onto a hard floor, attempt to pry detachable parts and battery door by hand, and check any loose part against a 31.7 mm small-parts choke cylinder.",
+                "Zero small parts detach (<31.7 mm); battery door stays screw-locked and intact.",
+            ))
+        else:
+            tests.append((
+                "Choke-Tube & Drop Retention Test (Child Safety)",
+                "Drop the assembled prototype 4 times from 1.0 m onto a hard floor, attempt to pry detachable parts (cap, mouthpiece, nozzle) off by hand, and check any loose part against a 31.7 mm small-parts choke cylinder.",
+                "Zero small parts detach (<31.7 mm); cap and mouthpiece stay retained.",
+            ))
 
     if "battery_thermal_electrical" in keys:
         tests.append((
@@ -858,7 +919,12 @@ def get_safety_hardware_items(
             "buy_links": _links(f"{dash} food grade silicone o-ring"),
         })
 
-    if "child_choking_ingestion" in keys and "child_screws" not in present:
+    # Battery-door safety screws only apply when the product actually has batteries/electronics.
+    if (
+        "child_choking_ingestion" in keys
+        and "child_screws" not in present
+        and safety_analysis.get("has_battery_or_electronics")
+    ):
         items.append({
             "key": "child_screws",
             "name": "Captive M2.5/M3 Stainless Safety Screws (Child-Safe Enclosure / Battery Door)",

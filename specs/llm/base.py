@@ -21,6 +21,14 @@ class LLMError(RuntimeError):
     """Raised when a provider fails or returns unusable output."""
 
 
+# Output-token budget for full specification generation. A safety-rich 11-section
+# spec plus 8-16 features, 8-20 BOM lines and cost lines routinely exceeds 8k
+# output tokens; when the response hit the old 8000 cap it was cut off inside the
+# trailing arrays and the JSON repair silently returned a spec with no features
+# and no BOM. Claude Sonnet 4.6 supports far larger outputs.
+SPEC_MAX_TOKENS = 16000
+
+
 class LLMProvider(ABC):
     name: str = "base"
 
@@ -66,15 +74,42 @@ class LLMProvider(ABC):
         volume: int,
         safety_block: str = "",
     ) -> dict:
+        self.last_stop_reason = ""
         raw = self.complete(
             system=prompts.SPEC_SYSTEM,
             user=prompts.spec_user_prompt(idea, qa_pairs, volume, safety_block=safety_block),
-            max_tokens=8000,
+            max_tokens=SPEC_MAX_TOKENS,
         )
         data = _extract_json(raw)
         if not isinstance(data, dict) or "sections" not in data:
             raise LLMError("Provider did not return a valid specification payload.")
+        if getattr(self, "last_stop_reason", "") == "max_tokens":
+            data["_truncated"] = True
         return data
+
+    def generate_features_and_bom(
+        self,
+        idea: str,
+        spec_summary: str,
+        volume: int,
+        need_features: bool = True,
+        need_bom: bool = True,
+    ) -> dict:
+        """Follow-up call that returns ONLY the features / BOM / cost lines JSON.
+
+        Used when a full specification response came back without these arrays
+        (e.g. truncated at the output-token limit, or the model used a different
+        key). Returns a dict (possibly empty on failure is NOT swallowed here).
+        """
+        raw = self.complete(
+            system=prompts.FEATURES_BOM_SYSTEM,
+            user=prompts.features_bom_user_prompt(
+                idea, spec_summary, volume, need_features=need_features, need_bom=need_bom
+            ),
+            max_tokens=SPEC_MAX_TOKENS,
+        )
+        data = _extract_json(raw)
+        return data if isinstance(data, dict) else {}
 
     def generate_pcb_schematic(
         self,

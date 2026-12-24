@@ -277,3 +277,183 @@ class SafetyMisuseGateTests(TestCase):
         self.assertEqual(captured_prompts[2][0], "spec")
         self.assertIn("CURRENTLY MISSING SAFEGUARDS THAT MUST BE ADDED", captured_prompts[2][2])
         self.assertIn("One-Way Anti-Inhale Check Valve", captured_prompts[2][2])
+
+
+class Product5RegressionTests(TestCase):
+    """Regressions from the live Product #5 (bubble cigarette) end-to-end test."""
+
+    P5_OVERVIEW = (
+        "Passive mechanical blow-only bubble cigarette with no batteries and no electronics. "
+        "Overall body: 100 mm long × 11 mm OD, 1.2 mm PP wall, 8.6 mm inner bore."
+    )
+    P5_HW = (
+        "Reservoir ~3.2 mL gross / 1.2 mL working fill. Isolated internal airway: 85 mm PTFE "
+        "inner tube (3 × 2 mm) feeding a silicone duckbill anti-inhale check valve ~7 mm. "
+        "20-410 child-resistant cap with AS568-013 O-ring seal. Children must not drink the solution."
+    )
+    P5_MFG = "Retail pack includes one 10 mL refill sachet of bubble solution."
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="p5_tester", password="pw")
+
+    def _make(self, idea, sections, **kw):
+        p = Product.objects.create(title="Bubble Cigarette", idea=idea, owner=self.user, **kw)
+        s = Specification.objects.create(product=p, target_unit_volume=10000)
+        for i, (k, b) in enumerate(sections.items()):
+            SpecSection.objects.create(specification=s, key=k, order=i, body=b)
+        return p, s
+
+    def test_geometry_parser_prefers_outer_body_and_working_fill(self):
+        from .services.validator import extract_geometry_from_spec
+
+        p, s = self._make(
+            "A cigarette bubble solution product you blow through to make bubbles.",
+            {"overview": self.P5_OVERVIEW, "hardware_requirements": self.P5_HW,
+             "manufacturing_requirements": self.P5_MFG},
+            product_type=Product.ProductType.MECHANICAL,
+        )
+        geo = extract_geometry_from_spec(s)
+        self.assertEqual(geo["od_mm"], 11.0)
+        self.assertEqual(geo["length_mm"], 100.0)
+        self.assertEqual(geo["wall_mm"], 1.2)
+        self.assertIsNotNone(geo["claimed_ml"])
+        self.assertLessEqual(geo["claimed_ml"], 3.2)
+        self.assertEqual(geo["claimed_ml"], 1.2)
+
+        report = validate_specification(s)
+        geo_checks = [c for c in report["checks"] if c["category"] == "Geometry & Physics"]
+        self.assertTrue(geo_checks)
+        self.assertFalse([c for c in geo_checks if c["severity"] == "fail"], geo_checks)
+        self.assertIn("geo_volume_ok", {c["id"] for c in geo_checks})
+
+    def test_geometry_parser_handles_od_first_order_and_inner_tube_before_body(self):
+        from .services.validator import extract_geometry_from_spec
+
+        p, s = self._make("bubble tube", {
+            "overview": "Air path uses an 85 mm PTFE inner tube (4 × 85 mm). Body 11 mm OD × 100 mm long, 1.2 mm wall. 3.2 mL reservoir; 10 mL refill bottle.",
+        })
+        geo = extract_geometry_from_spec(s)
+        self.assertEqual(geo["od_mm"], 11.0)
+        self.assertEqual(geo["length_mm"], 100.0)
+        self.assertEqual(geo["claimed_ml"], 3.2)
+
+    def test_passive_child_resistant_product_has_no_battery_compartment_requirement(self):
+        from .services.safety_gate import analyze_product_safety, evaluate_spec_safety, get_safety_hardware_items
+
+        text = self.P5_OVERVIEW + "\n" + self.P5_HW + "\n" + self.P5_MFG
+        p, s = self._make(
+            "A cigarette bubble solution product.",
+            {"overview": self.P5_OVERVIEW, "hardware_requirements": self.P5_HW,
+             "manufacturing_requirements": self.P5_MFG, "software_requirements": "No firmware (battery-free)."},
+            product_type=Product.ProductType.MECHANICAL,
+        )
+        analysis = analyze_product_safety(p, spec_text=text)
+        self.assertIn("child_choking_ingestion", analysis["hazard_keys"])
+        self.assertFalse(analysis["has_battery_or_electronics"])
+        child = next(h for h in analysis["triggered"] if h["key"] == "child_choking_ingestion")
+        self.assertNotIn("Screw-Secured Battery Compartment", [x["title"] for x in child["safeguards"]])
+        self.assertNotIn("battery_thermal_electrical", analysis["hazard_keys"])
+
+        ev = evaluate_spec_safety(p, text)
+        self.assertFalse(any("Battery Compartment" in m for m in ev.get("missing_items", [])), ev.get("missing_items"))
+        report = validate_specification(s)
+        self.assertFalse(any("Battery Compartment" in c["title"] for c in report["checks"]), report["checks"])
+
+        hw_names = [i["name"] for i in get_safety_hardware_items(analysis)]
+        self.assertFalse(any("Battery Door" in n or "Safety Screws" in n for n in hw_names), hw_names)
+
+    def test_electronic_kids_toy_with_button_cell_still_requires_battery_compartment(self):
+        from .services.safety_gate import analyze_product_safety, evaluate_spec_safety, get_safety_hardware_items
+
+        idea = "An educational kids toy cube for toddlers with a CR2032 button cell and lights."
+        p, s = self._make(idea, {"overview": idea}, product_type=Product.ProductType.ELECTRONIC)
+        analysis = analyze_product_safety(p, spec_text=idea)
+        self.assertTrue(analysis["has_battery_or_electronics"])
+        child = next(h for h in analysis["triggered"] if h["key"] == "child_choking_ingestion")
+        self.assertIn("Screw-Secured Battery Compartment", [x["title"] for x in child["safeguards"]])
+        ev = evaluate_spec_safety(p, idea)
+        self.assertTrue(any("Screw-Secured Battery Compartment" in m for m in ev.get("missing_items", [])))
+        hw_names = [i["name"] for i in get_safety_hardware_items(analysis)]
+        self.assertTrue(any("Safety Screws" in n for n in hw_names), hw_names)
+
+    def _spy(self, payload, completion=None):
+        calls = {"completion": 0}
+
+        class SpyProvider:
+            name = "spy"
+            model_name = "spy-v1"
+
+            def generate_specification(self, idea, qa_pairs, volume, safety_block=""):
+                return payload
+
+            def generate_features_and_bom(self, idea, spec_summary, volume, need_features=True, need_bom=True):
+                calls["completion"] += 1
+                return completion or {}
+
+        return SpyProvider(), calls
+
+    def _sections(self):
+        return {
+            "overview": self.P5_OVERVIEW,
+            "hardware_requirements": self.P5_HW,
+            "manufacturing_requirements": self.P5_MFG,
+        }
+
+    def test_spec_saving_accepts_alternate_feature_and_bom_keys(self):
+        from unittest.mock import patch
+        from .services.generator import build_specification
+
+        payload = {
+            "title": "Bubble Cigarette",
+            "sections": self._sections(),
+            "key_features": [
+                {"feature": "Blow-only bubbles", "description": "One-way valve", "priority": "must"},
+                "Child-resistant cap: 20-410 CR closure",
+            ],
+            "bill_of_materials": [
+                {"name": "PP outer body tube", "qty": 1, "unit_cost_usd": "$0.18", "category": "Housing"},
+                {"part": "Silicone duckbill check valve", "quantity": 1, "cost": 0.07},
+                {"component": "10 mL refill sachet", "quantity": 1, "unit_cost": 0.05},
+            ],
+            "cost_breakdown": [{"name": "Assembly", "category": "assembly", "basis": "per_unit", "cost": 0.12}],
+        }
+        spy, calls = self._spy(payload)
+        p = Product.objects.create(title="", idea="cigarette bubble solution", owner=self.user)
+        with patch("specs.services.generator.get_provider", return_value=spy):
+            spec = build_specification(p)
+        self.assertEqual(spec.features.count(), 2)
+        self.assertEqual(spec.bom_items.count(), 3)
+        self.assertEqual(spec.cost_lines.count(), 1)
+        self.assertEqual(spec.bom_unit_cost, Decimal("0.30"))
+        self.assertEqual(calls["completion"], 0)
+
+    def test_spec_missing_features_and_bom_triggers_completion_call(self):
+        from unittest.mock import patch
+        from .services.generator import build_specification
+
+        # Simulates a truncated response: sections present, trailing arrays lost.
+        payload = {"title": "Bubble Cigarette", "sections": self._sections(), "_truncated": True}
+        completion = {
+            "features": [{"name": f"Feature {i}", "description": "d", "priority": "must"} for i in range(8)],
+            "bom": [
+                {"component": "PP outer body tube 11 x 100 mm", "quantity": 1, "unit_cost": 0.18},
+                {"component": "Silicone duckbill check valve", "quantity": 1, "unit_cost": 0.07},
+            ],
+            "cost_lines": [{"label": "Assembly", "category": "assembly", "basis": "per_unit", "amount": 0.12}],
+        }
+        spy, calls = self._spy(payload, completion)
+        p = Product.objects.create(title="", idea="cigarette bubble solution", owner=self.user)
+        with patch("specs.services.generator.get_provider", return_value=spy):
+            spec = build_specification(p)
+        self.assertEqual(calls["completion"], 1)
+        self.assertEqual(spec.features.count(), 8)
+        self.assertEqual(spec.bom_items.count(), 2)
+        self.assertGreater(spec.bom_unit_cost, Decimal("0"))
+
+    def test_spec_generation_token_budget_and_prompt_require_features_and_bom(self):
+        from .llm import base
+        from . import prompts
+
+        self.assertGreaterEqual(base.SPEC_MAX_TOKENS, 16000)
+        self.assertIn("NON-EMPTY", prompts.SPEC_SYSTEM)
+        self.assertLess(prompts.SPEC_SYSTEM.index('"features"'), prompts.SPEC_SYSTEM.index('"sections"'))

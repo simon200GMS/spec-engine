@@ -65,16 +65,6 @@ Return ONLY valid JSON, no prose outside the JSON, in exactly this shape:
   "title": "short product name",
   "currency": "USD",
   "target_unit_volume": 10000,
-  "sections": {
-    "overview": "markdown — product overview / executive summary",
-    "target_customer": "markdown — primary & secondary customers, personas, market",
-    "user_flow": "markdown — step-by-step end-to-end user journey, numbered",
-    "hardware_requirements": "markdown — MCU, display, sensors, power, enclosure, I/O",
-    "software_requirements": "markdown — firmware, app/cloud (if any), OTA, data, languages",
-    "compliance": "markdown — applicable certifications & safety standards with why",
-    "prototype_requirements": "markdown — prototyping stages (PoC, EVT, DVT, PVT), tooling, test plan",
-    "manufacturing_requirements": "markdown — assembly process, QA, packaging, MOQ, lead times, suppliers"
-  },
   "features": [
     {"name": "string", "description": "string", "priority": "must|should|could|future"}
   ],
@@ -85,10 +75,22 @@ Return ONLY valid JSON, no prose outside the JSON, in exactly this shape:
   "cost_lines": [
     {"label": "string", "category": "components|assembly|testing|packaging|logistics|tooling|certification|overhead|margin|other",
      "basis": "per_unit|one_time", "amount": 0.00, "notes": "string"}
-  ]
+  ],
+  "sections": {
+    "overview": "markdown — product overview / executive summary",
+    "target_customer": "markdown — primary & secondary customers, personas, market",
+    "user_flow": "markdown — step-by-step end-to-end user journey, numbered",
+    "hardware_requirements": "markdown — MCU, display, sensors, power, enclosure, I/O",
+    "software_requirements": "markdown — firmware, app/cloud (if any), OTA, data, languages",
+    "compliance": "markdown — applicable certifications & safety standards with why",
+    "prototype_requirements": "markdown — prototyping stages (PoC, EVT, DVT, PVT), tooling, test plan",
+    "manufacturing_requirements": "markdown — assembly process, QA, packaging, MOQ, lead times, suppliers"
+  }
 }
 
 Rules:
+- REQUIRED, NEVER EMPTY: "features", "bom", and "cost_lines" MUST be present and NON-EMPTY for EVERY product — including purely mechanical, passive, or non-electronic products (list the molded/printed parts, seals, valves, wicks, caps, fasteners, liquids/refills, labels, and packaging as BOM lines with realistic per-unit costs). Use exactly these key names.
+- OUTPUT ORDER & LENGTH: emit "features", "bom", and "cost_lines" BEFORE the long narrative "sections". Keep each narrative section concise (roughly 150-350 words, bullets preferred) so the complete JSON — every field through the final section — always finishes well within the output limit. Never stop before closing the JSON object.
 - Provide 8-16 features, 8-20 BOM line items, and a cost breakdown that includes \
 assembly, testing, packaging, logistics, tooling (one_time), certification \
 (one_time), overhead, and margin.
@@ -601,3 +603,53 @@ BILL OF MATERIALS (peripheral context):
 Generate the complete firmware for this product. Output every file delimited by \
 // === FILE: <path> === headers. Start with main.c.
 """
+
+
+# ---------------------------------------------------------------------------
+# Features / BOM completion (follow-up when a spec response omitted them)
+# ---------------------------------------------------------------------------
+FEATURES_BOM_SYSTEM = """\
+You are a senior hardware product engineer and cost estimator. Given a product idea and its specification summary, produce ONLY the structured features list, bill of materials, and manufacturing cost breakdown.
+
+Return ONLY valid JSON, no prose, in exactly this shape:
+{
+  "features": [
+    {"name": "string", "description": "string", "priority": "must|should|could|future"}
+  ],
+  "bom": [
+    {"component": "string", "description": "string", "category": "string",
+     "quantity": 1, "unit_cost": 0.00, "supplier_hint": "string"}
+  ],
+  "cost_lines": [
+    {"label": "string", "category": "components|assembly|testing|packaging|logistics|tooling|certification|overhead|margin|other",
+     "basis": "per_unit|one_time", "amount": 0.00, "notes": "string"}
+  ]
+}
+
+Rules:
+- "features", "bom", and "cost_lines" must all be present and NON-EMPTY, including for purely mechanical / passive / non-electronic products (molded or printed parts, seals, valves, wicks, caps, liquids/refills, labels, packaging).
+- Provide 8-16 features and 8-20 BOM line items grounded in the specification.
+- unit_cost and amount are plain numbers in USD. Every BOM unit_cost is the cost for ONE finished product unit (allocate multi-unit packaging per unit).
+- Do NOT add a "components" cost line for the BOM total.
+"""
+
+
+def features_bom_user_prompt(
+    idea: str,
+    spec_summary: str,
+    volume: int,
+    need_features: bool = True,
+    need_bom: bool = True,
+) -> str:
+    missing = []
+    if need_features:
+        missing.append("features")
+    if need_bom:
+        missing.append("bom and cost_lines")
+    return (
+        f'The business owner\'s product idea:\n\n"""\n{idea}\n"""\n\n'
+        f'Specification summary:\n\n"""\n{spec_summary}\n"""\n\n'
+        f"Base costs on an annual production volume of {volume:,} units. "
+        f"The previous response was missing: {', '.join(missing) or 'none'}. "
+        "Return the features, bom, and cost_lines as JSON."
+    )

@@ -50,6 +50,7 @@ class OpenAIProvider(LLMProvider):
         except Exception as exc:  # pragma: no cover - network/SDK errors
             raise LLMError(f"OpenAI API call failed: {exc}") from exc
 
+        self.last_stop_reason = "max_tokens" if getattr(resp.choices[0], "finish_reason", "") == "length" else ""
         text = (resp.choices[0].message.content or "").strip()
         if not text:
             raise LLMError("OpenAI returned an empty response.")

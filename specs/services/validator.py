@@ -119,8 +119,201 @@ def detect_product_type(spec: Specification) -> str:
 # ---------------------------------------------------------------------------
 # 2. Geometry & Internal Volume Parser + Sanity Check
 # ---------------------------------------------------------------------------
+# Tokens that identify a dimension as belonging to an INTERNAL sub-part
+# (airway tube, wick, nozzle, valve, fastener, seal...) rather than the outer body.
+_INNER_PART_RE = re.compile(
+    r"inner\s+(?:tube|airway|pipe|channel|bore|diameter|sleeve|core)|airway|air\s+tube|ptfe|"
+    r"\bwick\b|\bnozzle\b|orifice|capillar|check[-\s]?valve|\bvalve\b|\bscrews?\b|"
+    r"o[-\s]?rings?|\bgland\b|\bseat\b|mouthpiece\s+(?:tip|insert)|dowel|\brod\b|\bpin\b|"
+    r"\bspring\b|\bmesh\b|\bfilter\b|coaxial\s+tube|dip\s+tube",
+    re.IGNORECASE,
+)
+# Tokens that identify a dimension as the OUTER body / overall envelope.
+_OUTER_BODY_RE = re.compile(
+    r"outer\s+body|outer\s+tube|outer\s+shell|outer\s+diameter|outer\s+housing|overall|"
+    r"\bhousing\b|enclosure|\bbody\b|\bOD\b|external|total\s+length|body\s+length|"
+    r"main\s+tube|\bshell\b|\bcasing\b",
+    re.IGNORECASE,
+)
+_OD_TAG_RE = re.compile(r"\bOD\b|outer\s+diameter|\bdia(?:meter|\.)?\b|Ø", re.IGNORECASE)
+_LEN_TAG_RE = re.compile(r"\blong\b|\blength\b|\btall\b|\bheight\b|\bL\b", re.IGNORECASE)
+_ID_TAG_RE = re.compile(r"\bID\b|inner\s+(?:diameter|bore)|\bbore\b", re.IGNORECASE)
+_WALL_TAG_RE = re.compile(r"\bwall\b|thick", re.IGNORECASE)
+
+_NUM = r"(\d+(?:\.\d+)?)"
+_PAIR_RE = re.compile(
+    _NUM + r"\s*(mm)?\s*([A-Za-zØ.]{0,14}(?:\s+[A-Za-zØ.]{1,14})?)\s*[×xX*]\s*"
+    + _NUM + r"\s*(mm)?\s*([A-Za-zØ.]{0,14})",
+)
+_TRIPLE_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*[×xX]\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*[×xX]\s*(\d+(?:\.\d+)?)\s*mm",
+)
+
+
+def _clause_before(text: str, pos: int, span: int = 60) -> str:
+    """Text immediately before pos, limited to the current clause / list item."""
+    chunk = text[max(0, pos - span):pos]
+    chunk = re.split(r"[.;\n•]|\s[-–—]\s|,\s*(?=[A-Za-z])", chunk)[-1]
+    return chunk
+
+
+def _tag_after(text: str, pos: int) -> str:
+    """Short descriptor right after a number (e.g. ' OD', ' long', ' inner bore')."""
+    chunk = text[pos:pos + 22]
+    chunk = re.split(r"[,;()\n×xX]", chunk)[0]
+    return chunk
+
+
+def _classify_tag(tag: str) -> str:
+    if _WALL_TAG_RE.search(tag):
+        return "wall"
+    if _ID_TAG_RE.search(tag):
+        return "id"
+    if _OD_TAG_RE.search(tag):
+        return "od"
+    if _LEN_TAG_RE.search(tag):
+        return "length"
+    return ""
+
+
+def _pair_candidates(text: str) -> list[dict[str, Any]]:
+    triples = [m.span() for m in _TRIPLE_RE.finditer(text)]
+    cands: list[dict[str, Any]] = []
+    for m in _PAIR_RE.finditer(text):
+        a_raw, a_mm, mid, b_raw, b_mm, b_tag_raw = m.groups()
+        # Require the second value to carry a unit (or an OD/length tag) so ratios,
+        # thread callouts (M12x1.0) and dates are not mistaken for dimensions.
+        mid = (mid or "").strip()
+        # 'mid' captures words between a and the × (e.g. "long", "OD", "long ×"?)
+        a_tag = _classify_tag(mid) or _classify_tag(_tag_after(text, m.end(1) + (len(a_mm) + 1 if a_mm else 0)))
+        b_tag = _classify_tag(b_tag_raw or "")
+        if not b_mm and b_tag not in ("od", "length"):
+            continue
+        # Skip a pair that is part of an A × B × C triple (handled separately).
+        if any(s <= m.start() and m.end() <= e + 2 or (m.start() < e and s < m.end() and _inside_triple(text, m, s, e)) for s, e in triples):
+            continue
+        a, b = float(a_raw), float(b_raw)
+        if a <= 0 or b <= 0:
+            continue
+        before = _clause_before(text, m.start())
+        prefix_tag = _classify_tag(before[-18:]) if re.search(r"(?:OD|Ø|diameter)\s*[:=≈~]?\s*$", before, re.I) else ""
+        if prefix_tag == "od" and not a_tag:
+            a_tag = "od"
+        if a_tag in ("wall",) or b_tag in ("wall",):
+            continue
+        # Inner bore pairs (e.g. "8.6 mm ID × 90 mm") are not the outer body.
+        if a_tag == "id" or b_tag == "id":
+            continue
+
+        if a_tag == "od" or b_tag == "length":
+            od, length = a, b
+        elif a_tag == "length" or b_tag == "od":
+            length, od = a, b
+        else:
+            length, od = max(a, b), min(a, b)
+
+        window = before + " " + m.group(0) + " " + _tag_after(text, m.end())
+        inner = bool(_INNER_PART_RE.search(before)) or bool(_INNER_PART_RE.search(mid))
+        outer = bool(_OUTER_BODY_RE.search(before)) or a_tag in ("od",) or b_tag in ("od",) or prefix_tag == "od"
+        explicit = a_tag in ("od", "length") or b_tag in ("od", "length") or bool(prefix_tag)
+        score = 0
+        if outer:
+            score += 4
+        if explicit:
+            score += 3
+        if inner and not (a_tag == "od" or b_tag == "od"):
+            score -= 8
+        if length <= od:
+            score -= 2
+        cands.append({
+            "od": od, "length": length, "score": score, "inner": inner and not outer,
+            "pos": m.start(), "text": window.strip(),
+        })
+    return cands
+
+
+def _inside_triple(text: str, m: re.Match, s: int, e: int) -> bool:
+    return s <= m.start() and m.start() < e
+
+
+def _single_labeled(text: str, pattern: str, want: str) -> float | None:
+    best: tuple[int, int, float] | None = None
+    for idx, m in enumerate(re.finditer(pattern, text, re.IGNORECASE)):
+        val = next((g for g in m.groups() if g), None)
+        if val is None:
+            continue
+        before = _clause_before(text, m.start())
+        after = _tag_after(text, m.end())
+        inner = bool(_INNER_PART_RE.search(before)) or bool(_INNER_PART_RE.search(after)) or bool(_INNER_PART_RE.search(m.group(0)))
+        outer = bool(_OUTER_BODY_RE.search(before))
+        score = (3 if outer else 0) - (8 if inner and not outer else 0)
+        cand = (score, -idx, float(val))
+        if best is None or cand > best:
+            best = cand
+    if best is None or best[0] < 0:
+        return None
+    return best[2]
+
+
+_VOL_SKIP_RE = re.compile(
+    r"refill|sachet|pouch|bottle|\bpack(?:s|age|aging)?\b|starter|included\s+solution|"
+    r"carton|display\s+tray|\btray\b|\bcase\b|per\s+bottle|replacement",
+    re.IGNORECASE,
+)
+_VOL_WORKING_RE = re.compile(
+    r"working\s+(?:fill|volume|capacity)|usable|working|fill\s+volume|nominal\s+fill|target\s+fill",
+    re.IGNORECASE,
+)
+_VOL_RESERVOIR_RE = re.compile(
+    r"reservoir|tank|chamber|internal\s+volume|capacity|\bgross\b|holds|volume",
+    re.IGNORECASE,
+)
+
+
+def _extract_volume_ml(text: str) -> float | None:
+    working: list[float] = []
+    reservoir: list[float] = []
+    other: list[float] = []
+    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*m[lL]\b", text):
+        val = float(m.group(1))
+        if val <= 0:
+            continue
+        # Immediate descriptor after the unit, stopping before the next number,
+        # and the label immediately before it within the same clause.
+        after = text[m.end():m.end() + 40]
+        after = re.split(r"\d", after, maxsplit=1)[0]
+        after = re.split(r"[.;\n]", after, maxsplit=1)[0]
+        before = _clause_before(text, m.start(), span=40)
+        near = before + " | " + after
+        labelled_working = bool(_VOL_WORKING_RE.search(near))
+        labelled_res = bool(_VOL_RESERVOIR_RE.search(near))
+        if _VOL_SKIP_RE.search(near) and not labelled_working:
+            continue
+        if labelled_working:
+            working.append(val)
+        elif labelled_res:
+            reservoir.append(val)
+        else:
+            other.append(val)
+    if working:
+        return min(working)
+    if reservoir:
+        # Prefer the gross reservoir capacity when several reservoir figures exist.
+        return max(reservoir)
+    if other:
+        return max(other)
+    return None
+
+
 def extract_geometry_from_spec(spec: Specification) -> dict[str, Any]:
-    """Extract outer dimensions (mm), wall thickness (mm), and claimed volume (mL)."""
+    """Extract outer body dimensions (mm), wall thickness (mm), and claimed volume (mL).
+
+    Prioritizes dimensions explicitly describing the outer body / overall envelope
+    (e.g. "100 mm long × 11 mm OD", "11 mm OD × 100 mm") and ignores internal
+    sub-part dimensions (inner airway / PTFE tube, wick, nozzle, valve, O-ring,
+    screws). Volume ignores refill sachets / bottles / packaging and prefers the
+    working fill, then the reservoir capacity.
+    """
     sections = {s.key: (s.body or "") for s in spec.sections.all()}
     text = "\n".join([
         spec.product.idea or "",
@@ -129,6 +322,7 @@ def extract_geometry_from_spec(spec: Specification) -> dict[str, Any]:
         sections.get("manufacturing_requirements", ""),
         sections.get("prototype_requirements", ""),
     ])
+    text = text.replace("\u00d7", "×")
 
     length_mm: float | None = None
     od_mm: float | None = None
@@ -136,56 +330,60 @@ def extract_geometry_from_spec(spec: Specification) -> dict[str, Any]:
     depth_mm: float | None = None
     height_mm: float | None = None
     wall_mm: float | None = None
-    claimed_ml: float | None = None
 
-    m3 = re.search(
-        r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*[×xX]\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*[×xX]\s*(\d+(?:\.\d+)?)\s*mm",
-        text,
-    )
+    m3 = _TRIPLE_RE.search(text)
     if m3:
         width_mm, depth_mm, height_mm = float(m3.group(1)), float(m3.group(2)), float(m3.group(3))
 
-    m2 = re.search(
-        r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*[×xX]\s*(\d+(?:\.\d+)?)\s*mm",
-        text,
-    )
-    if m2 and not m3:
-        a, b = float(m2.group(1)), float(m2.group(2))
-        length_mm, od_mm = (max(a, b), min(a, b))
+    cands = _pair_candidates(text)
+    usable = [c for c in cands if not c["inner"] or c["score"] >= 0]
+    if usable:
+        best = max(usable, key=lambda c: (c["score"], -c["pos"]))
+        # With no 3-axis box, or when the best pair is clearly an outer tube, use it.
+        if not m3 or best["score"] > 0:
+            length_mm, od_mm = best["length"], best["od"]
+            if m3 and best["score"] > 0:
+                width_mm = depth_mm = height_mm = None
 
     if od_mm is None:
-        m_od = re.search(
-            r"(?:outer\s+diameter|OD|diameter|Ø|dia\.?)\s*[:≈~]?\s*(\d+(?:\.\d+)?)\s*mm",
+        od_mm = _single_labeled(
             text,
-            re.IGNORECASE,
+            r"(?:outer\s+diameter|\bOD\b|Ø)\s*[:=≈~]?\s*(\d+(?:\.\d+)?)\s*mm"
+            r"|(\d+(?:\.\d+)?)\s*mm\s*(?:OD\b|outer\s+diameter)",
+            "od",
         )
-        if m_od:
-            od_mm = float(m_od.group(1))
+    if od_mm is None and not m3:
+        od_mm = _single_labeled(
+            text,
+            r"(?:diameter|dia\.?)\s*[:=≈~]?\s*(\d+(?:\.\d+)?)\s*mm"
+            r"|(\d+(?:\.\d+)?)\s*mm\s*(?:diameter|dia\b)",
+            "od",
+        )
     if length_mm is None:
-        m_len = re.search(
-            r"(?:overall\s+length|total\s+length|length|height)\s*[:≈~]?\s*(\d+(?:\.\d+)?)\s*mm",
+        length_mm = _single_labeled(
             text,
-            re.IGNORECASE,
+            r"(?:overall\s+length|total\s+length|body\s+length|length|height)\s*[:=≈~]?\s*(\d+(?:\.\d+)?)\s*mm"
+            r"|(\d+(?:\.\d+)?)\s*mm\s*(?:long\b|in\s+length|overall\s+length)",
+            "length",
         )
-        if m_len:
-            length_mm = float(m_len.group(1))
 
-    m_wall = re.search(
-        r"(?:wall\s*(?:thickness)?\s*[:≈~]?\s*(\d+(?:\.\d+)?)\s*mm|(\d+(?:\.\d+)?)\s*mm\s*wall)",
+    wall_best: tuple[int, float] | None = None
+    for m in re.finditer(
+        r"wall\s*(?:thickness)?\s*[:=≈~]?\s*(\d+(?:\.\d+)?)\s*mm"
+        r"|(\d+(?:\.\d+)?)\s*mm(?:\s+[A-Za-z][A-Za-z\-]*){0,2}\s+wall",
         text,
         re.IGNORECASE,
-    )
-    if m_wall:
-        wall_mm = float(m_wall.group(1) or m_wall.group(2))
+    ):
+        val = float(m.group(1) or m.group(2))
+        before = _clause_before(text, m.start())
+        inner = bool(_INNER_PART_RE.search(before)) and not bool(_OUTER_BODY_RE.search(before))
+        score = -1 if inner else 1
+        if wall_best is None or score > wall_best[0]:
+            wall_best = (score, val)
+    if wall_best is not None:
+        wall_mm = wall_best[1]
 
-    vol_matches = re.findall(
-        r"(\d+(?:\.\d+)?)\s*m[lL]\b(?:\s*(?:reservoir|capacity|tank|chamber|volume|solution|pod|fill|liquid))?",
-        text,
-    )
-    if vol_matches:
-        vols = [float(v) for v in vol_matches if float(v) > 0]
-        if vols:
-            claimed_ml = max(vols)
+    claimed_ml = _extract_volume_ml(text)
 
     return {
         "length_mm": length_mm,
