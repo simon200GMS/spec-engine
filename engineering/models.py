@@ -842,3 +842,108 @@ class AssistantMessage(models.Model):
 
     def __str__(self):
         return f"{self.get_role_display()}: {self.content[:40]}"
+
+
+# ---------------------------------------------------------------------------
+# Universal Prototype Build Kit (Make vs. Buy + DIY Assembly + Bench Tests)
+# ---------------------------------------------------------------------------
+class PrototypeKit(models.Model):
+    """Universal 1-unit working prototype build kit for any product type.
+
+    Splits every product into:
+      1. Custom parts to 3D print (linked directly to CAD STLs)
+      2. Off-the-shelf parts to buy locally or fast online (synced to CAD mating specs)
+      3. Step-by-step DIY assembly guide
+      4. Pass/fail prototype bench test checklist
+    """
+
+    project = models.OneToOneField(
+        Product, on_delete=models.CASCADE, related_name="prototype_kit"
+    )
+    summary = models.TextField(blank=True)
+    ai_enhanced = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Prototype Kit — {self.project}"
+
+
+class PrototypeKitItem(models.Model):
+    class Kind(models.TextChoices):
+        MAKE_3D_PRINT = "make_3d_print", "3D Print (Make)"
+        BUY_OFF_SHELF = "buy_off_shelf", "Buy Locally / Online (Buy)"
+
+    kit = models.ForeignKey(
+        PrototypeKit, on_delete=models.CASCADE, related_name="items"
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    order = models.PositiveIntegerField(default=0)
+    name = models.CharField(max_length=200)
+    category = models.CharField(max_length=80, blank=True)
+    standard_spec = models.CharField(max_length=250, blank=True)
+    qty_for_one = models.CharField(max_length=60, default="1")
+    est_proto_cost = models.DecimalField(
+        max_digits=8, decimal_places=2, default=Decimal("0.00")
+    )
+    mating_note = models.CharField(max_length=300, blank=True)
+    local_hint = models.CharField(max_length=250, blank=True)
+    buy_links = models.JSONField(default=list, blank=True)
+
+    # 3D-print specific fields
+    stl_part_key = models.CharField(max_length=80, blank=True)
+    print_material = models.CharField(max_length=80, blank=True)
+    print_settings = models.CharField(max_length=250, blank=True)
+    est_print_time = models.CharField(max_length=60, blank=True)
+    est_filament_g = models.FloatField(null=True, blank=True)
+
+    is_acquired = models.BooleanField(default=False)
+    is_custom = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["kind", "order", "id"]
+
+    def __str__(self):
+        return f"[{self.get_kind_display()}] {self.name}"
+
+
+class PrototypeAssemblyStep(models.Model):
+    kit = models.ForeignKey(
+        PrototypeKit, on_delete=models.CASCADE, related_name="assembly_steps"
+    )
+    order = models.PositiveIntegerField(default=0)
+    title = models.CharField(max_length=200)
+    instructions = models.TextField()
+    parts_used = models.CharField(max_length=300, blank=True)
+    is_done = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"Step {self.order}: {self.title}"
+
+
+class PrototypeBenchTest(models.Model):
+    class Status(models.TextChoices):
+        UNTESTED = "untested", "Untested"
+        PASS = "pass", "Pass"
+        FAIL = "fail", "Fail"
+
+    kit = models.ForeignKey(
+        PrototypeKit, on_delete=models.CASCADE, related_name="bench_tests"
+    )
+    order = models.PositiveIntegerField(default=0)
+    name = models.CharField(max_length=200)
+    procedure = models.TextField()
+    pass_criteria = models.CharField(max_length=300)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.UNTESTED
+    )
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_status_display()})"

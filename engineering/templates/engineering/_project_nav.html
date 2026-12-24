@@ -75,6 +75,7 @@
   {% endif %}
   <a href="{% url 'engineering:design_concepts' project.pk %}" class="{% if active == 'design' %}active{% endif %}">🎨 Design</a>
   <a href="{% url 'engineering:enclosure' project.pk %}" class="{% if active == 'enclosure' %}active{% endif %}">🖨 {% if project.is_mechanical %}Mechanical CAD / 3D Print{% else %}Enclosure{% endif %}</a>
+  <a href="{% url 'engineering:prototype_kit' project.pk %}" class="{% if active == 'prototype_kit' %}active{% endif %}">🧰 Prototype Kit</a>
   {% if not project.is_mechanical %}
     <a href="{% url 'voicestudio:studio' project.pk %}" class="{% if active == 'voicestudio' %}active{% endif %}">🎙 Voice</a>
   {% endif %}

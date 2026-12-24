@@ -61,3 +61,15 @@ admin.site.register(Discussion)
 admin.site.register(ProjectFile)
 admin.site.register(AssistantThread)
 admin.site.register(AssistantMessage)
+
+from .models import (
+    PrototypeAssemblyStep,
+    PrototypeBenchTest,
+    PrototypeKit,
+    PrototypeKitItem,
+)
+
+admin.site.register(PrototypeKit)
+admin.site.register(PrototypeKitItem)
+admin.site.register(PrototypeAssemblyStep)
+admin.site.register(PrototypeBenchTest)

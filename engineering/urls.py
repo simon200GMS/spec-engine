@@ -63,4 +63,14 @@ urlpatterns = [
     path("p/<int:pk>/enclosure/mechanical/download.scad", views.mechanical_download_scad, name="mechanical_download_scad"),
     path("p/<int:pk>/enclosure/mechanical/drawing.svg", views.mechanical_drawing_svg, name="mechanical_drawing_svg"),
     path("p/<int:pk>/enclosure/mechanical/bundle.zip", views.mechanical_download_zip, name="mechanical_download_zip"),
+
+    path("p/<int:pk>/prototype-kit/", views.prototype_kit, name="prototype_kit"),
+    path("p/<int:pk>/prototype-kit/regenerate/", views.prototype_kit_regenerate, name="prototype_kit_regenerate"),
+    path("p/<int:pk>/prototype-kit/enhance/", views.prototype_kit_enhance, name="prototype_kit_enhance"),
+    path("p/<int:pk>/prototype-kit/item/<int:item_id>/toggle/", views.prototype_kit_toggle_item, name="prototype_kit_toggle_item"),
+    path("p/<int:pk>/prototype-kit/item/add/", views.prototype_kit_add_item, name="prototype_kit_add_item"),
+    path("p/<int:pk>/prototype-kit/item/<int:item_id>/delete/", views.prototype_kit_delete_item, name="prototype_kit_delete_item"),
+    path("p/<int:pk>/prototype-kit/step/<int:step_id>/toggle/", views.prototype_kit_toggle_step, name="prototype_kit_toggle_step"),
+    path("p/<int:pk>/prototype-kit/test/<int:test_id>/status/", views.prototype_kit_test_status, name="prototype_kit_test_status"),
+    path("p/<int:pk>/prototype-kit/shopping-list.csv", views.prototype_kit_csv, name="prototype_kit_csv"),
 ]

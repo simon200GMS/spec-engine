@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title|default:project }} · Prototype Build Kit{% endblock %}
+
+{% block content %}
+{% include "engineering/_project_nav.html" %}
+
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:16px;">
+  <div>
+    <h2 style="margin:0;">🧰 Prototype Build Kit — Make vs. Buy</h2>
+    <p class="meta" style="margin:4px 0 0;">
+      {{ kit.summary|default:"3D-print custom structural parts, buy standard off-the-shelf hardware locally or fast online, and assemble a working 1-unit sample." }}
+      {% if kit.ai_enhanced %}<span class="badge ready" style="margin-left:6px;">✨ AI Enhanced</span>{% endif %}
+    </p>
+  </div>
+  <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if can_edit %}
+    <form method="post" action="{% url 'engineering:prototype_kit_regenerate' project.pk %}" style="margin:0;">
+      {% csrf_token %}
+      <button class="btn secondary sm" type="submit">↻ Regenerate from Spec &amp; CAD</button>
+    </form>
+    <form method="post" action="{% url 'engineering:prototype_kit_enhance' project.pk %}" style="margin:0;">
+      {% csrf_token %}
+      <button class="btn sm" type="submit">✨ Enhance Kit with AI</button>
+    </form>
+    {% endif %}
+    <a href="{% url 'engineering:prototype_kit_csv' project.pk %}" class="btn secondary sm">⬇ Shopping List (.csv)</a>
+    <button type="button" class="btn ghost sm" onclick="window.print()">🖨 Print Build Sheet</button>
+    <a href="{% url 'engineering:enclosure' project.pk %}" class="btn ghost sm">🖨 {% if project.is_mechanical %}Mechanical CAD{% else %}Enclosure{% endif %}</a>
+    {% if has_mech_cad %}
+    <a href="{% url 'engineering:mechanical_download_zip' project.pk %}" class="btn secondary sm">⬇ Full CAD + Kit (.zip)</a>
+    {% endif %}
+  </div>
+</div>
+
+{# Summary KPI Bar #}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px;">
+  <div class="card" style="padding:14px;">
+    <div class="meta" style="font-size:12px;">3D Printed (Make)</div>
+    <div style="font-size:22px;font-weight:700;margin-top:2px;">{{ stats.print_done }} / {{ stats.print_total }}</div>
+  </div>
+  <div class="card" style="padding:14px;">
+    <div class="meta" style="font-size:12px;">Off-the-Shelf (Buy)</div>
+    <div style="font-size:22px;font-weight:700;margin-top:2px;">{{ stats.buy_done }} / {{ stats.buy_total }}</div>
+  </div>
+  <div class="card" style="padding:14px;">
+    <div class="meta" style="font-size:12px;">Est. 1-Unit Prototype Cost</div>
+    <div style="font-size:22px;font-weight:700;margin-top:2px;color:#0369a1;">${{ stats.est_total_cost }}</div>
+  </div>
+  <div class="card" style="padding:14px;">
+    <div class="meta" style="font-size:12px;">Assembly Steps Done</div>
+    <div style="font-size:22px;font-weight:700;margin-top:2px;">{{ stats.steps_done }} / {{ stats.steps_total }}</div>
+  </div>
+  <div class="card" style="padding:14px;">
+    <div class="meta" style="font-size:12px;">Bench Tests Passed</div>
+    <div style="font-size:22px;font-weight:700;margin-top:2px;color:{% if stats.tests_failed %}#b91c1c{% elif stats.tests_passed == stats.tests_total and stats.tests_total %}#15803d{% else %}inherit{% endif %};">
+      {{ stats.tests_passed }} / {{ stats.tests_total }}
+    </div>
+  </div>
+</div>
+
+{# Section 1: Parts to 3D Print (Make) #}
+<div class="card" style="margin-bottom:20px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+    <div>
+      <h3 style="margin:0;">1. Parts to 3D Print (Make)</h3>
+      <p class="meta" style="margin:2px 0 0;">Custom structural &amp; functional parts sized with {{ mating_specs.print_clearance_mm }} mm print clearance to mate with your off-the-shelf hardware.</p>
+    </div>
+    {% if has_mech_cad %}
+    <a href="{% url 'engineering:mechanical_part_stl' project.pk 'assembly' %}?download=1" class="btn secondary sm no-print">⬇ Combined Assembly .stl</a>
+    {% endif %}
+  </div>
+  <div style="overflow-x:auto;">
+    <table class="data">
+      <thead>
+        <tr>
+          <th style="width:90px;">Status</th>
+          <th>Part &amp; Spec</th>
+          <th>Material &amp; Slicer Settings</th>
+          <th>Time / Filament</th>
+          <th class="no-print">STL Download</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in make_items %}
+        <tr style="{% if item.is_acquired %}opacity:0.72;{% endif %}">
+          <td>
+            {% if can_edit %}
+            <form method="post" action="{% url 'engineering:prototype_kit_toggle_item' project.pk item.pk %}" style="margin:0;">
+              {% csrf_token %}
+              <button type="submit" class="btn {% if item.is_acquired %}secondary{% else %}ghost{% endif %} sm">
+                {% if item.is_acquired %}✓ Printed{% else %}☐ Print{% endif %}
+              </button>
+            </form>
+            {% else %}
+              <span class="badge">{% if item.is_acquired %}Printed{% else %}Pending{% endif %}</span>
+            {% endif %}
+          </td>
+          <td>
+            <strong>{{ item.name }}</strong> <span class="meta">× {{ item.qty_for_one }}</span>
+            <div class="meta" style="font-size:12px;">{{ item.standard_spec }}</div>
+            {% if item.mating_note %}<div class="meta" style="font-size:12px;color:#0369a1;">Mating: {{ item.mating_note }}</div>{% endif %}
+          </td>
+          <td>
+            <div><strong>{{ item.print_material|default:"PETG / PLA+" }}</strong></div>
+            <div class="meta" style="font-size:12px;">{{ item.print_settings }}</div>
+          </td>
+          <td class="meta" style="white-space:nowrap;">
+            {{ item.est_print_time|default:"—" }}
+            {% if item.est_filament_g %}<br>{{ item.est_filament_g|floatformat:1 }} g (${{ item.est_proto_cost }}){% endif %}
+          </td>
+          <td class="no-print" style="white-space:nowrap;">
+            {% if item.stl_part_key %}
+              <a href="{% url 'engineering:mechanical_part_stl' project.pk item.stl_part_key %}?download=1" class="btn secondary sm">⬇ {{ item.stl_part_key }}.stl</a>
+            {% else %}
+              <a href="{% url 'engineering:enclosure' project.pk %}" class="btn ghost sm">Open Enclosure</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="meta">No 3D-printed parts yet. Click Regenerate from Spec &amp; CAD.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{# Section 2: Off-the-Shelf Parts to Buy Locally / Online #}
+<div class="card" style="margin-bottom:20px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+    <div>
+      <h3 style="margin:0;">2. Off-the-Shelf Parts to Buy Locally / Online (Buy)</h3>
+      <p class="meta" style="margin:2px 0 0;">Standard hardware you should buy instead of printing — synced to your CAD O-ring gland ({{ mating_specs.as568_dash }}), check-valve seat (Ø{{ mating_specs.valve_seat_id_mm }} mm), and spec BOM.</p>
+    </div>
+  </div>
+  <div style="overflow-x:auto;">
+    <table class="data">
+      <thead>
+        <tr>
+          <th style="width:90px;">Status</th>
+          <th>Part &amp; Standard Spec</th>
+          <th>Qty / Est. Cost</th>
+          <th>Where to Buy (Local Aisle + Fast Online)</th>
+          {% if can_edit %}<th class="no-print" style="width:40px;"></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in buy_items %}
+        <tr style="{% if item.is_acquired %}opacity:0.72;{% endif %}">
+          <td>
+            {% if can_edit %}
+            <form method="post" action="{% url 'engineering:prototype_kit_toggle_item' project.pk item.pk %}" style="margin:0;">
+              {% csrf_token %}
+              <button type="submit" class="btn {% if item.is_acquired %}secondary{% else %}ghost{% endif %} sm">
+                {% if item.is_acquired %}✓ Bought{% else %}☐ Buy{% endif %}
+              </button>
+            </form>
+            {% else %}
+              <span class="badge">{% if item.is_acquired %}Bought{% else %}Needed{% endif %}</span>
+            {% endif %}
+          </td>
+          <td>
+            <strong>{{ item.name }}</strong>
+            {% if item.category %}<span class="badge" style="margin-left:4px;font-size:11px;">{{ item.category }}</span>{% endif %}
+            <div class="meta" style="font-size:12px;margin-top:2px;">{{ item.standard_spec }}</div>
+            {% if item.mating_note %}<div class="meta" style="font-size:12px;color:#0369a1;">Fits: {{ item.mating_note }}</div>{% endif %}
+          </td>
+          <td style="white-space:nowrap;">
+            <div><strong>${{ item.est_proto_cost }}</strong></div>
+            <div class="meta" style="font-size:12px;">Qty: {{ item.qty_for_one }}</div>
+          </td>
+          <td>
+            {% if item.local_hint %}
+              <div style="font-size:12px;margin-bottom:6px;">🏪 <strong>Local:</strong> {{ item.local_hint }}</div>
+            {% endif %}
+            <div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap;">
+              {% for lnk in item.buy_links %}
+                <a href="{{ lnk.url }}" target="_blank" rel="noopener" class="btn ghost sm" style="font-size:11px;padding:3px 8px;">{{ lnk.label }} ↗</a>
+              {% endfor %}
+            </div>
+          </td>
+          {% if can_edit %}
+          <td class="no-print">
+            <form method="post" action="{% url 'engineering:prototype_kit_delete_item' project.pk item.pk %}" style="margin:0;">
+              {% csrf_token %}
+              <button type="submit" class="btn ghost sm" title="Remove item" style="color:#b91c1c;">✕</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="meta">No off-the-shelf items yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if can_edit %}
+  <details class="no-print" style="margin-top:14px;border-top:1px solid var(--border,#e5e7eb);padding-top:12px;">
+    <summary class="btn secondary sm" style="cursor:pointer;list-style:none;display:inline-block;">+ Add Custom Part</summary>
+    <form method="post" action="{% url 'engineering:prototype_kit_add_item' project.pk %}" style="margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end;">
+      {% csrf_token %}
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;">Part Name *</label>
+        <input class="field sm" name="name" required placeholder="e.g. Silicone Food-Safe Adhesive">
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;">Type</label>
+        <select class="field sm" name="kind">
+          <option value="buy_off_shelf">Buy Locally / Online</option>
+          <option value="make_3d_print">3D Print (Make)</option>
+        </select>
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;">Standard Spec</label>
+        <input class="field sm" name="standard_spec" placeholder="e.g. Permatex 80050 Clear Silicone">
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;">Qty</label>
+        <input class="field sm" name="qty_for_one" value="1">
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;">Est. Cost (USD)</label>
+        <input class="field sm" type="number" step="0.01" name="est_proto_cost" value="5.99">
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;">Local Store / Aisle Hint</label>
+        <input class="field sm" name="local_hint" placeholder="e.g. Home Depot adhesive aisle">
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;">CAD Mating Note</label>
+        <input class="field sm" name="mating_note" placeholder="Where it fits">
+      </div>
+      <div>
+        <button type="submit" class="btn sm" style="width:100%;">Add to Kit</button>
+      </div>
+    </form>
+  </details>
+  {% endif %}
+</div>
+
+{# Section 3 & 4 side-by-side: DIY Assembly Steps + Bench Tests #}
+<div class="split">
+  <div class="card">
+    <h3 style="margin-top:0;">3. Step-by-Step DIY Assembly</h3>
+    {% for step in assembly_steps %}
+      <div style="display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#e5e7eb);{% if step.is_done %}opacity:0.7;{% endif %}">
+        <div>
+          {% if can_edit %}
+          <form method="post" action="{% url 'engineering:prototype_kit_toggle_step' project.pk step.pk %}" style="margin:0;">
+            {% csrf_token %}
+            <button type="submit" class="btn {% if step.is_done %}secondary{% else %}ghost{% endif %} sm" style="min-width:36px;">
+              {% if step.is_done %}✓{% else %}{{ step.order }}{% endif %}
+            </button>
+          </form>
+          {% else %}
+            <span class="badge">{{ step.order }}</span>
+          {% endif %}
+        </div>
+        <div style="flex:1;">
+          <strong>{{ step.title }}</strong>
+          {% if step.parts_used %}<div class="meta" style="font-size:11px;margin-top:2px;">Parts: {{ step.parts_used }}</div>{% endif %}
+          <p style="margin:4px 0 0;font-size:13px;line-height:1.5;">{{ step.instructions }}</p>
+        </div>
+      </div>
+    {% empty %}
+      <p class="meta">No assembly steps generated yet.</p>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;">4. Prototype Bench Tests (Pass / Fail)</h3>
+    {% for t in bench_tests %}
+      <div style="padding:10px 0;border-bottom:1px solid var(--border,#e5e7eb);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>{{ t.order }}. {{ t.name }}</strong>
+          <span class="badge" style="background:{% if t.status == 'pass' %}#dcfce7;color:#15803d{% elif t.status == 'fail' %}#fee2e2;color:#b91c1c{% else %}#f1f5f9;color:#475569{% endif %};">
+            {{ t.get_status_display }}
+          </span>
+        </div>
+        <p style="margin:5px 0 3px;font-size:13px;line-height:1.45;">{{ t.procedure }}</p>
+        <div class="meta" style="font-size:12px;"><strong>Pass criteria:</strong> {{ t.pass_criteria }}</div>
+        {% if can_edit %}
+        <form method="post" action="{% url 'engineering:prototype_kit_test_status' project.pk t.pk %}" class="no-print" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          {% csrf_token %}
+          <input class="field sm" name="notes" value="{{ t.notes }}" placeholder="Bench test notes…" style="flex:1;min-width:140px;">
+          <button type="submit" name="status" value="pass" class="btn sm" style="background:#16a34a;color:#fff;">✓ Pass</button>
+          <button type="submit" name="status" value="fail" class="btn sm" style="background:#dc2626;color:#fff;">✕ Fail</button>
+          <button type="submit" name="status" value="untested" class="btn ghost sm">Reset</button>
+        </form>
+        {% elif t.notes %}
+          <div class="meta" style="font-size:12px;margin-top:4px;">Notes: {{ t.notes }}</div>
+        {% endif %}
+      </div>
+    {% empty %}
+      <p class="meta">No bench tests generated yet.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

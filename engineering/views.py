@@ -1000,6 +1000,9 @@ def save_mechanical_cad(request, pk):
             "target_volume_ml": request.POST.get("target_volume_ml", current["target_volume_ml"]),
             "print_clearance_mm": request.POST.get("print_clearance_mm", current["print_clearance_mm"]),
             "draft_angle_deg": request.POST.get("draft_angle_deg", current["draft_angle_deg"]),
+            "thread_pitch_mm": request.POST.get("thread_pitch_mm", current.get("thread_pitch_mm", 1.5)),
+            "include_internal_airway": request.POST.get("include_internal_airway") == "on",
+            "check_valve_od_mm": request.POST.get("check_valve_od_mm", current.get("check_valve_od_mm", 6.0)),
             "material": request.POST.get("material", current.get("material", "Tritan TX2001 / PETG")),
         }
         saved = mcad.save_params(project, updated, user=request.user)
@@ -1142,3 +1145,200 @@ def assign_engineer(request, pk):
         except Exception:
             messages.error(request, "That engineer is already assigned.")
     return redirect("engineering:review", pk=pk)
+
+
+# ---------------------------------------------------------------------------
+# Universal Prototype Build Kit (Make vs. Buy + DIY Assembly + Bench Tests)
+# ---------------------------------------------------------------------------
+@role_required(*WORKSPACE)
+def prototype_kit(request, pk):
+    from . import mechanical_cad as mcad
+    from . import prototype_kit as pkit
+    from .models import PrototypeKitItem
+
+    project, ctx = _project_ctx(request, pk, "prototype_kit")
+    kit = pkit.get_or_create_kit(project)
+    stats = pkit.get_kit_stats(kit)
+    cad_params = mcad.get_latest_params(project) or mcad.default_params_from_project(project)
+    mating_specs = mcad.get_mating_specs(cad_params)
+
+    ctx.update({
+        "kit": kit,
+        "stats": stats,
+        "make_items": list(kit.items.filter(kind=PrototypeKitItem.Kind.MAKE_3D_PRINT)),
+        "buy_items": list(kit.items.filter(kind=PrototypeKitItem.Kind.BUY_OFF_SHELF)),
+        "assembly_steps": list(kit.assembly_steps.all()),
+        "bench_tests": list(kit.bench_tests.all()),
+        "mating_specs": mating_specs,
+        "has_mech_cad": project.is_mechanical or project.product_type == "hybrid" or (mcad.get_latest_params(project) is not None),
+    })
+    return render(request, "engineering/prototype_kit.html", ctx)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def prototype_kit_regenerate(request, pk):
+    from . import prototype_kit as pkit
+
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    pkit.generate_prototype_kit(project, preserve_custom=True)
+    messages.success(request, "Prototype Build Kit regenerated from current Spec & CAD mating dimensions.")
+    return redirect("engineering:prototype_kit", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def prototype_kit_enhance(request, pk):
+    from . import prototype_kit as pkit
+
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    ok, msg = pkit.enhance_kit_with_ai(project)
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.warning(request, msg)
+    return redirect("engineering:prototype_kit", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def prototype_kit_toggle_item(request, pk, item_id):
+    from django.shortcuts import get_object_or_404
+    from .models import PrototypeKitItem
+
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    item = get_object_or_404(PrototypeKitItem, pk=item_id, kit__project=project)
+    item.is_acquired = not item.is_acquired
+    item.save(update_fields=["is_acquired"])
+    return redirect("engineering:prototype_kit", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def prototype_kit_add_item(request, pk):
+    from decimal import Decimal
+    from . import prototype_kit as pkit
+    from .models import PrototypeKitItem
+
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    kit = pkit.get_or_create_kit(project)
+    name = (request.POST.get("name") or "").strip()[:200]
+    if not name:
+        messages.error(request, "Please enter a part name.")
+        return redirect("engineering:prototype_kit", pk=pk)
+
+    kind = request.POST.get("kind") or PrototypeKitItem.Kind.BUY_OFF_SHELF
+    if kind not in (PrototypeKitItem.Kind.MAKE_3D_PRINT, PrototypeKitItem.Kind.BUY_OFF_SHELF):
+        kind = PrototypeKitItem.Kind.BUY_OFF_SHELF
+
+    try:
+        cost = Decimal(request.POST.get("est_proto_cost") or "0.00").quantize(Decimal("0.01"))
+    except Exception:
+        cost = Decimal("0.00")
+
+    spec = (request.POST.get("standard_spec") or "").strip()[:250]
+    local_hint = (request.POST.get("local_hint") or "").strip()[:250]
+    mating_note = (request.POST.get("mating_note") or "").strip()[:300]
+    qty = (request.POST.get("qty_for_one") or "1").strip()[:60]
+    category = (request.POST.get("category") or "Custom Part").strip()[:80]
+    buy_links = (
+        pkit.build_supplier_links(
+            f"{name} {spec}".strip(),
+            include_electronics=(project.product_type in ("electronic", "hybrid")),
+        )
+        if kind == PrototypeKitItem.Kind.BUY_OFF_SHELF
+        else []
+    )
+
+    PrototypeKitItem.objects.create(
+        kit=kit,
+        kind=kind,
+        order=kit.items.filter(kind=kind).count() + 1,
+        name=name,
+        category=category,
+        standard_spec=spec,
+        qty_for_one=qty,
+        est_proto_cost=max(Decimal("0.00"), cost),
+        mating_note=mating_note,
+        local_hint=local_hint,
+        buy_links=buy_links,
+        is_custom=True,
+    )
+    messages.success(request, f"Added '{name}' to your Prototype Build Kit.")
+    return redirect("engineering:prototype_kit", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def prototype_kit_delete_item(request, pk, item_id):
+    from django.shortcuts import get_object_or_404
+    from .models import PrototypeKitItem
+
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    item = get_object_or_404(PrototypeKitItem, pk=item_id, kit__project=project)
+    name = item.name
+    item.delete()
+    messages.success(request, f"Removed '{name}' from Prototype Build Kit.")
+    return redirect("engineering:prototype_kit", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def prototype_kit_toggle_step(request, pk, step_id):
+    from django.shortcuts import get_object_or_404
+    from .models import PrototypeAssemblyStep
+
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    step = get_object_or_404(PrototypeAssemblyStep, pk=step_id, kit__project=project)
+    step.is_done = not step.is_done
+    step.save(update_fields=["is_done"])
+    return redirect("engineering:prototype_kit", pk=pk)
+
+
+@require_POST
+@role_required("can_engineer", "is_admin")
+def prototype_kit_test_status(request, pk, test_id):
+    from django.shortcuts import get_object_or_404
+    from .models import PrototypeBenchTest
+
+    project = services.get_project_or_404(request.user, pk)
+    if not services.can_edit(request.user, project):
+        raise PermissionDenied
+    test_obj = get_object_or_404(PrototypeBenchTest, pk=test_id, kit__project=project)
+    new_status = request.POST.get("status", test_obj.status)
+    if new_status in (
+        PrototypeBenchTest.Status.UNTESTED,
+        PrototypeBenchTest.Status.PASS,
+        PrototypeBenchTest.Status.FAIL,
+    ):
+        test_obj.status = new_status
+    if "notes" in request.POST:
+        test_obj.notes = (request.POST.get("notes") or "").strip()[:1000]
+    test_obj.save(update_fields=["status", "notes"])
+    return redirect("engineering:prototype_kit", pk=pk)
+
+
+@role_required(*WORKSPACE)
+def prototype_kit_csv(request, pk):
+    from django.http import HttpResponse
+    from . import prototype_kit as pkit
+
+    project = services.get_project_or_404(request.user, pk)
+    kit = pkit.get_or_create_kit(project)
+    csv_text = pkit.render_shopping_list_csv(kit)
+    safe_name = (project.title or "product").replace(" ", "_")
+    resp = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{safe_name}_prototype_shopping_list.csv"'
+    return resp

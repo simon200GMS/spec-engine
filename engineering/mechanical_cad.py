@@ -1,13 +1,16 @@
-"""Parametric Multi-Part Mechanical CAD, Binary STL, OpenSCAD & 2D SVG Engine.
+"""Parametric Multi-Part Functional Mechanical CAD, Binary STL, OpenSCAD & 2D SVG Engine.
 
 100% pure Python (zero native C/OpenCASCADE dependencies) so Railway nixpacks
 builds cleanly every time. Generates:
-  - Per-part binary STL meshes (with configurable FDM/SLA 3D-print clearances)
+  - Per-part binary STL meshes with real 3D-printable 45°-overhang helical threads,
+    AS568 O-ring compression grooves (~20% squeeze), isolated internal coaxial
+    airway walls, and press-fit silicone check-valve seats
   - Combined multi-part assembly STL
   - Parametric multi-part OpenSCAD (.scad) source
   - 2D Dimensioned Engineering Drawing (.svg) with tolerances, thread callouts,
-    AS568 O-ring gland sizing, and mold draft angles
-  - Complete downloadable ZIP bundle with PRINT_SETTINGS.txt
+    AS568 O-ring gland sizing, check-valve seat dimensions, and mold draft angles
+  - Complete downloadable ZIP bundle with PRINT_SETTINGS.txt,
+    PROTOTYPE_SHOPPING_LIST.txt, and ASSEMBLY_GUIDE.txt
 """
 
 from __future__ import annotations
@@ -31,12 +34,12 @@ MECHANICAL_TEMPLATES = {
     "tubular_device": {
         "key": "tubular_device",
         "name": "Tubular / Cylindrical Device",
-        "description": "5-part cylindrical assembly: Body Tube, Threaded Fill Cap, Tapered Mouthpiece, Snap-in Mesh/Nozzle Ring, and O-Ring Seal.",
+        "description": "5-part functional cylindrical assembly: Body Tube (with helical threads, O-ring groove & isolated airway), Threaded Fill Cap, Mouthpiece (with silicone check-valve seat), Snap-in Mesh/Nozzle Ring, and AS568 O-Ring Seal.",
     },
     "container_cap": {
         "key": "container_cap",
         "name": "Multi-Part Container & Cap",
-        "description": "4-part vessel assembly: Closed-Bottom Vessel Body, Threaded Lid, Silicone Gasket Ring, and Snap-in Dispensing Insert.",
+        "description": "4-part vessel assembly: Closed-Bottom Vessel Body (with helical neck threads & O-ring groove), Threaded Lid, Silicone Gasket Ring, and Snap-in Dispensing Insert.",
     },
     "handheld_mechanical": {
         "key": "handheld_mechanical",
@@ -49,6 +52,34 @@ MECHANICAL_TEMPLATES = {
         "description": "Parametric multi-part mechanical assembly synced to your specification dimensions.",
     },
 }
+
+# Standard AS568 O-Ring table: (dash, nominal_id_mm, cross_section_mm)
+AS568_TABLE: list[tuple[str, float, float]] = [
+    ("AS568-006", 2.90, 1.78),
+    ("AS568-007", 3.68, 1.78),
+    ("AS568-008", 4.47, 1.78),
+    ("AS568-009", 5.28, 1.78),
+    ("AS568-010", 6.07, 1.78),
+    ("AS568-011", 7.65, 1.78),
+    ("AS568-012", 9.25, 1.78),
+    ("AS568-013", 10.82, 1.78),
+    ("AS568-014", 12.42, 1.78),
+    ("AS568-015", 14.00, 1.78),
+    ("AS568-016", 15.60, 1.78),
+    ("AS568-017", 17.17, 1.78),
+    ("AS568-018", 18.77, 1.78),
+    ("AS568-019", 20.35, 1.78),
+    ("AS568-020", 21.95, 1.78),
+    ("AS568-021", 23.52, 1.78),
+    ("AS568-022", 25.12, 1.78),
+    ("AS568-023", 26.70, 1.78),
+    ("AS568-024", 28.30, 1.78),
+    ("AS568-025", 29.87, 1.78),
+    ("AS568-026", 31.47, 1.78),
+    ("AS568-027", 33.05, 1.78),
+    ("AS568-028", 34.65, 1.78),
+    ("AS568-032", 47.35, 1.78),
+]
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +104,10 @@ def _vec_norm(v):
     return (v[0] / mag, v[1] / mag, v[2] / mag)
 
 
-def triangles_to_binary_stl(tris: list[tuple[tuple[float, float, float], ...]], header_text: str = "SpecForge Mechanical CAD") -> bytes:
+def triangles_to_binary_stl(
+    tris: list[tuple[tuple[float, float, float], ...]],
+    header_text: str = "SpecForge Mechanical CAD",
+) -> bytes:
     header = header_text.encode("ascii", errors="ignore")[:80].ljust(80, b" ")
     buf = bytearray()
     buf.extend(header)
@@ -91,7 +125,11 @@ def triangles_to_binary_stl(tris: list[tuple[tuple[float, float, float], ...]], 
     return bytes(buf)
 
 
-def _mesh_revolve_profile(profile_rz: list[tuple[float, float]], segs: int = 48, z_offset: float = 0.0) -> list:
+def _mesh_revolve_profile(
+    profile_rz: list[tuple[float, float]],
+    segs: int = 48,
+    z_offset: float = 0.0,
+) -> list:
     """Revolve a closed 2D (r, z) polygon around the Z axis into outward-facing triangles."""
     tris = []
     n = len(profile_rz)
@@ -116,8 +154,80 @@ def _mesh_revolve_profile(profile_rz: list[tuple[float, float]], segs: int = 48,
     return tris
 
 
+def _mesh_helical_thread(
+    r_base: float,
+    thread_depth: float,
+    pitch: float,
+    turns: float,
+    z_start: float,
+    internal: bool = False,
+    segs_per_turn: int = 28,
+) -> list:
+    """Generate a closed 3D-printable 45°-flank trapezoidal helical thread ridge.
+
+    For external threads (internal=False), the ridge protrudes outward from r_base
+    to r_base + thread_depth. For internal threads (internal=True), the ridge
+    protrudes inward from r_base to r_base - thread_depth.
+    Start and end cross-sections are capped so the mesh is watertight.
+    """
+    if thread_depth <= 0.05 or pitch <= 0.2 or turns <= 0.25:
+        return []
+
+    total_steps = max(12, int(round(turns * segs_per_turn)))
+    half_root = min(pitch * 0.44, thread_depth + pitch * 0.14)
+    half_crest = max(pitch * 0.10, half_root - thread_depth * 0.85)  # ~45° printable flank
+
+    r_tip = (r_base - thread_depth) if internal else (r_base + thread_depth)
+    if r_tip <= 0.5:
+        return []
+
+    # 4-point trapezoidal cross section (r, dz) ordered CCW for outward normals
+    if not internal:
+        section = [
+            (r_base, -half_root),
+            (r_tip, -half_crest),
+            (r_tip, half_crest),
+            (r_base, half_root),
+        ]
+    else:
+        section = [
+            (r_base, half_root),
+            (r_tip, half_crest),
+            (r_tip, -half_crest),
+            (r_base, -half_root),
+        ]
+
+    rings = []
+    for step in range(total_steps + 1):
+        t = step / segs_per_turn
+        angle = 2.0 * math.pi * t
+        zc = z_start + pitch * t
+        ca, sa = math.cos(angle), math.sin(angle)
+        ring = [(r * ca, r * sa, zc + dz) for (r, dz) in section]
+        rings.append(ring)
+
+    tris = []
+    for k in range(total_steps):
+        r0 = rings[k]
+        r1 = rings[k + 1]
+        for j in range(4):
+            jn = (j + 1) % 4
+            p00, p01 = r0[j], r0[jn]
+            p10, p11 = r1[j], r1[jn]
+            tris.append((p00, p10, p11))
+            tris.append((p00, p11, p01))
+
+    # Cap start and end faces of the helical sweep
+    s0 = rings[0]
+    tris.append((s0[0], s0[1], s0[2]))
+    tris.append((s0[0], s0[2], s0[3]))
+    se = rings[-1]
+    tris.append((se[0], se[2], se[1]))
+    tris.append((se[0], se[3], se[2]))
+    return tris
+
+
 def _mesh_torus(major_r: float, minor_r: float, z_center: float, segs_u: int = 40, segs_v: int = 16) -> list:
-    """Parametric torus (O-ring / gasket) centered on Z axis."""
     tris = []
     for i in range(segs_u):
         u0 = 2.0 * math.pi * i / segs_u
@@ -128,20 +238,19 @@ def _mesh_torus(major_r: float, minor_r: float, z_center: float, segs_u: int = 4
             v0 = 2.0 * math.pi * j / segs_v
             v1 = 2.0 * math.pi * ((j + 1) % segs_v) / segs_v
             r0 = major_r + minor_r * math.cos(v0)
-            z0 = z_center + minor_r * math.sin(v0)
             r1 = major_r + minor_r * math.cos(v1)
+            z0 = z_center + minor_r * math.sin(v0)
             z1 = z_center + minor_r * math.sin(v1)
             p00 = (r0 * cu0, r0 * su0, z0)
-            p10 = (r0 * cu1, r0 * su1, z0)
-            p01 = (r1 * cu0, r1 * su0, z1)
+            p01 = (r0 * cu1, r0 * su1, z0)
+            p10 = (r1 * cu0, r1 * su0, z1)
             p11 = (r1 * cu1, r1 * su1, z1)
-            tris.append((p00, p10, p11))
-            tris.append((p00, p11, p01))
+            tris.append((p00, p01, p11))
+            tris.append((p00, p11, p10))
     return tris
 
 
 def _mesh_box(w: float, d: float, h: float, z_offset: float = 0.0) -> list:
-    """Axis-aligned box centered on X/Y, from z_offset to z_offset + h."""
     x0, x1 = -w / 2.0, w / 2.0
     y0, y1 = -d / 2.0, d / 2.0
     z0, z1 = z_offset, z_offset + h
@@ -150,58 +259,51 @@ def _mesh_box(w: float, d: float, h: float, z_offset: float = 0.0) -> list:
         (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1),
     ]
     faces = [
-        (0, 3, 2, 1), (4, 5, 6, 7),
-        (0, 1, 5, 4), (2, 3, 7, 6),
-        (0, 4, 7, 3), (1, 2, 6, 5),
+        (0, 2, 1), (0, 3, 2),
+        (4, 5, 6), (4, 6, 7),
+        (0, 1, 5), (0, 5, 4),
+        (2, 3, 7), (2, 7, 6),
+        (1, 2, 6), (1, 6, 5),
+        (3, 0, 4), (3, 4, 7),
     ]
-    tris = []
-    for a, b, c, dd in faces:
-        tris.append((v[a], v[b], v[c]))
-        tris.append((v[a], v[c], v[dd]))
-    return tris
+    return [(v[a], v[b], v[c]) for a, b, c in faces]
 
 
 def _mesh_hollow_box(w: float, d: float, h: float, wall: float, z_offset: float = 0.0) -> list:
-    """Hollow rectangular housing open at top (4 walls + bottom plate)."""
+    """Open-top hollow rectangular housing built from 5 solid wall slabs."""
     tris = []
     tris.extend(_mesh_box(w, d, wall, z_offset))
-    # Front/back walls
-    wall_h = max(1.0, h - wall)
-    for sy in (-1, 1):
-        yc = sy * (d / 2.0 - wall / 2.0)
-        for t in _mesh_box(w, wall, wall_h, z_offset + wall):
-            tris.append(tuple((p[0], p[1] + yc, p[2]) for p in t))
-    # Left/right walls
-    inner_d = max(1.0, d - 2.0 * wall)
-    for sx in (-1, 1):
-        xc = sx * (w / 2.0 - wall / 2.0)
-        for t in _mesh_box(wall, inner_d, wall_h, z_offset + wall):
-            tris.append(tuple((p[0] + xc, p[1], p[2]) for p in t))
+    side_h = max(1.0, h - wall)
+    z1 = z_offset + wall
+    for sign in (-1, 1):
+        for v1, v2, v3 in _mesh_box(w, wall, side_h, z1):
+            dy = sign * (d / 2.0 - wall / 2.0)
+            tris.append(((v1[0], v1[1] + dy, v1[2]), (v2[0], v2[1] + dy, v2[2]), (v3[0], v3[1] + dy, v3[2])))
+    inner_d = max(1.0, d - 2 * wall)
+    for sign in (-1, 1):
+        for v1, v2, v3 in _mesh_box(wall, inner_d, side_h, z1):
+            dx = sign * (w / 2.0 - wall / 2.0)
+            tris.append(((v1[0] + dx, v1[1], v1[2]), (v2[0] + dx, v2[1], v2[2]), (v3[0] + dx, v3[1], v3[2])))
     return tris
 
 
 # ---------------------------------------------------------------------------
-# Engineering Calculations (Volume, O-Ring AS568, Thread Callout)
+# Engineering Physics & Mating Specs Helpers
 # ---------------------------------------------------------------------------
 def _select_as568_oring(id_mm: float) -> tuple[str, float, float]:
-    """Return (dash_label, nominal_id_mm, cross_section_mm) closest to bore ID."""
-    table = [
-        ("AS568-009", 5.28, 1.78),
-        ("AS568-010", 6.07, 1.78),
-        ("AS568-011", 7.65, 1.78),
-        ("AS568-012", 9.25, 1.78),
-        ("AS568-013", 10.82, 1.78),
-        ("AS568-014", 12.42, 1.78),
-        ("AS568-015", 14.00, 1.78),
-        ("AS568-016", 15.60, 1.78),
-        ("AS568-018", 18.77, 1.78),
-        ("AS568-020", 21.95, 1.78),
-        ("AS568-024", 28.30, 1.78),
-        ("AS568-028", 34.65, 1.78),
-        ("AS568-032", 47.35, 1.78),
-    ]
-    best = min(table, key=lambda row: abs(row[1] - id_mm))
+    """Return (dash_label, nominal_id_mm, cross_section_mm) closest to target groove/bore ID."""
+    best = min(AS568_TABLE, key=lambda row: abs(row[1] - id_mm))
     return best
+
+
+def _to_bool(val: Any, default: bool = True) -> bool:
+    if isinstance(val, bool):
+        return val
+    if val is None:
+        return default
+    if isinstance(val, str):
+        return val.strip().lower() in ("1", "true", "yes", "on")
+    return bool(val)
 
 
 def compute_cad_metrics(params: dict[str, Any]) -> dict[str, Any]:
@@ -211,22 +313,41 @@ def compute_cad_metrics(params: dict[str, Any]) -> dict[str, Any]:
     target_ml = float(params.get("target_volume_ml", 8.0))
     clearance = float(params.get("print_clearance_mm", 0.25))
     draft = float(params.get("draft_angle_deg", 1.5))
+    template_key = params.get("template_key", "tubular_device")
+    include_airway = _to_bool(
+        params.get("include_internal_airway"),
+        default=(template_key in ("tubular_device", "custom_mechanical")),
+    )
+    req_valve_od = float(params.get("check_valve_od_mm", 6.0))
+    thread_pitch = float(params.get("thread_pitch_mm", 1.5))
 
     id_mm = max(1.0, od - 2.0 * wall)
+    # Clamp check valve OD so it physically fits inside the mouthpiece bore
+    max_valve_od = max(3.0, round(id_mm - 1.4, 1))
+    effective_valve_od = round(min(req_valve_od, max_valve_od), 1)
+    valve_seat_id = round(effective_valve_od + clearance, 2)
+
+    # Central isolated airway reduces annular reservoir cross-section slightly when enabled
+    airway_od = round(min(id_mm * 0.48, max(3.6, effective_valve_od * 0.72)), 2) if include_airway else 0.0
     max_bore_ml = math.pi * ((id_mm / 2.0) ** 2) * length / 1000.0
     usable_len = max(10.0, length * 0.72)  # reserve 28% for cap, mouthpiece, seals
-    usable_ml = math.pi * ((id_mm / 2.0) ** 2) * usable_len / 1000.0
+    annular_area = math.pi * ((id_mm / 2.0) ** 2 - (airway_od / 2.0) ** 2)
+    usable_ml = max(0.05, annular_area * usable_len / 1000.0)
 
     # Physics-recommended OD if target_ml > usable_ml
-    req_id = 2.0 * math.sqrt((target_ml * 1000.0) / (math.pi * usable_len))
+    req_area = (target_ml * 1000.0) / usable_len + math.pi * ((airway_od / 2.0) ** 2)
+    req_id = 2.0 * math.sqrt(req_area / math.pi)
     recommended_od = round(req_id + 2.0 * wall, 1)
 
-    dash, oring_id, oring_cs = _select_as568_oring(id_mm)
-    gland_depth = round(oring_cs * 0.80, 2)  # 20% squeeze
+    # Select AS568 O-ring matched to groove diameter
+    groove_target_id = max(2.9, od - 2.2)
+    dash, oring_id, oring_cs = _select_as568_oring(groove_target_id)
+    gland_depth = round(oring_cs * 0.80, 2)  # 20% compression squeeze
     gland_width = round(oring_cs * 1.35, 2)
+    squeeze_pct = round((1.0 - gland_depth / oring_cs) * 100.0, 1)
+
     thread_nom = max(6, round(od - 1.0))
-    thread_pitch = 1.0 if thread_nom <= 18 else 1.5
-    thread_callout = f"M{thread_nom}×{thread_pitch:g} (6g/6H)"
+    thread_callout = f"M{thread_nom}×{thread_pitch:g} (45° printable trapezoidal)"
 
     return {
         "id_mm": round(id_mm, 2),
@@ -239,9 +360,55 @@ def compute_cad_metrics(params: dict[str, Any]) -> dict[str, Any]:
         "oring_cs_mm": oring_cs,
         "gland_depth_mm": gland_depth,
         "gland_width_mm": gland_width,
+        "oring_squeeze_pct": squeeze_pct,
         "thread_callout": thread_callout,
+        "thread_pitch_mm": thread_pitch,
         "print_clearance_mm": clearance,
         "draft_angle_deg": draft,
+        "include_internal_airway": include_airway,
+        "airway_od_mm": airway_od,
+        "valve_od_mm": effective_valve_od,
+        "valve_seat_id_mm": valve_seat_id,
+    }
+
+
+def get_mating_specs(params: dict[str, Any]) -> dict[str, Any]:
+    """Return exact off-the-shelf hardware mating dimensions synced to the generated STL geometry."""
+    m = compute_cad_metrics(params)
+    od = float(params.get("outer_diameter_mm", 15.0))
+    length = float(params.get("length_mm", 95.0))
+    wall = float(params.get("wall_mm", 1.2))
+    clr = float(params.get("print_clearance_mm", 0.25))
+    mesh_od = round(max(4.0, m["id_mm"] - 2.0 * clr), 1)
+    wick_od = 3.0 if m["id_mm"] >= 6.0 else 2.0
+    wick_len = round(max(30.0, length * 0.65), 0)
+    template_key = params.get("template_key", "tubular_device")
+    fastener_spec = "M3×8 mm stainless pan-head + M3 brass heat-set inserts" if template_key == "handheld_mechanical" else "M2.5×6 mm stainless screws (optional jig/fixture)"
+
+    return {
+        "template_key": template_key,
+        "as568_dash": m["oring_dash"],
+        "oring_id_mm": m["oring_id_mm"],
+        "oring_cs_mm": m["oring_cs_mm"],
+        "gland_width_mm": m["gland_width_mm"],
+        "gland_depth_mm": m["gland_depth_mm"],
+        "oring_squeeze_pct": m["oring_squeeze_pct"],
+        "thread_spec": m["thread_callout"],
+        "thread_pitch_mm": m["thread_pitch_mm"],
+        "print_clearance_mm": m["print_clearance_mm"],
+        "include_internal_airway": m["include_internal_airway"],
+        "airway_od_mm": m["airway_od_mm"],
+        "valve_od_mm": m["valve_od_mm"],
+        "valve_seat_id_mm": m["valve_seat_id_mm"],
+        "mesh_od_mm": mesh_od,
+        "wick_od_mm": wick_od,
+        "wick_length_mm": int(wick_len),
+        "fastener_spec": fastener_spec,
+        "outer_diameter_mm": od,
+        "length_mm": length,
+        "wall_mm": wall,
+        "id_mm": m["id_mm"],
+        "usable_ml": m["usable_ml"],
     }
 
 
@@ -271,6 +438,9 @@ def default_params_from_project(project) -> dict[str, Any]:
         "target_volume_ml": round(float(target_ml), 2),
         "print_clearance_mm": 0.25,
         "draft_angle_deg": 1.5,
+        "thread_pitch_mm": 1.5,
+        "include_internal_airway": template_key in ("tubular_device", "custom_mechanical"),
+        "check_valve_od_mm": 6.0,
         "material": "Tritan TX2001 / PETG (3D Print)",
     }
     params["metrics"] = compute_cad_metrics(params)
@@ -288,27 +458,56 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
     length = max(25.0, float(params.get("length_mm", 95.0)))
     wall = max(0.8, min(od * 0.35, float(params.get("wall_mm", 1.2))))
     clr = float(params.get("print_clearance_mm", 0.25)) if mode == "print_3d" else 0.10
+    pitch = max(0.8, min(3.0, float(params.get("thread_pitch_mm", 1.5))))
 
     r_out = od / 2.0
     r_in = max(1.0, r_out - wall)
     metrics = compute_cad_metrics(params)
-    oring_r_minor = min(wall * 0.6, metrics["oring_cs_mm"] / 2.0)
+    oring_r_minor = min(wall * 0.75, metrics["oring_cs_mm"] / 2.0)
+    thread_depth = round(min(0.65, max(0.32, pitch * 0.32)), 2)
 
     if template_key == "container_cap":
         body_h = length * 0.78
         cap_h = length * 0.22
-        neck_r_out = max(r_in + wall * 0.6, r_out - 0.8)
+        neck_len = max(8.0, min(14.0, cap_h * 0.72))
+        neck_r_out = max(r_in + wall * 0.65, r_out - thread_depth - 0.3)
+        groove_r = max(r_in + 0.45, neck_r_out - metrics["gland_depth_mm"] * 0.55)
+        groove_z0 = body_h - neck_len
+        groove_z1 = groove_z0 + metrics["gland_width_mm"]
         body_prof = [
-            (0.0, 0.0), (r_out, 0.0), (r_out, body_h - 8.0),
-            (neck_r_out, body_h - 8.0), (neck_r_out, body_h),
+            (0.0, 0.0), (r_out, 0.0), (r_out, groove_z0),
+            (groove_r, groove_z0), (groove_r, groove_z1),
+            (neck_r_out, groove_z1), (neck_r_out, body_h),
             (r_in, body_h), (r_in, wall), (0.0, wall),
         ]
-        cap_r_in = neck_r_out + clr
+        body_tris = _mesh_revolve_profile(body_prof, segs=48, z_offset=0.0)
+        thread_turns = max(1.5, min(4.0, (body_h - groove_z1 - 1.2) / pitch))
+        body_tris.extend(_mesh_helical_thread(
+            r_base=neck_r_out - 0.05,
+            thread_depth=thread_depth,
+            pitch=pitch,
+            turns=thread_turns,
+            z_start=groove_z1 + 0.6,
+            internal=False,
+        ))
+
+        cap_r_in = neck_r_out + thread_depth + clr
         cap_r_out = cap_r_in + wall + 0.6
         cap_prof = [
             (cap_r_in, 0.0), (cap_r_out, 0.0), (cap_r_out, cap_h),
             (0.0, cap_h), (0.0, cap_h - wall), (cap_r_in, cap_h - wall),
         ]
+        cap_z = groove_z1 - 0.5
+        cap_tris = _mesh_revolve_profile(cap_prof, segs=48, z_offset=cap_z)
+        cap_tris.extend(_mesh_helical_thread(
+            r_base=cap_r_in + 0.05,
+            thread_depth=thread_depth,
+            pitch=pitch,
+            turns=max(1.5, thread_turns - 0.25),
+            z_start=cap_z + 1.0,
+            internal=True,
+        ))
+
         insert_r_out = max(1.2, r_in - clr)
         insert_r_in = max(0.8, insert_r_out * 0.45)
         insert_prof = [
@@ -322,26 +521,29 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
                 "material": params.get("material", "Tritan / PETG"),
                 "color": "#38bdf8",
                 "explode_z": 0.0,
-                "notes": f"OD {od:g} mm, ID {r_in*2:.2f} mm, wall {wall:g} mm, {metrics['draft_angle_deg']}° draft",
-                "triangles": _mesh_revolve_profile(body_prof, segs=48, z_offset=0.0),
+                "printable": True,
+                "notes": f"OD {od:g} mm, ID {r_in*2:.2f} mm, {metrics['thread_callout']} external neck + {metrics['oring_dash']} groove",
+                "triangles": body_tris,
             },
             {
                 "key": "02_screw_lid",
                 "name": "Threaded Cap / Lid",
-                "material": "PP / PLA",
+                "material": "PP / PLA+",
                 "color": "#f97316",
                 "explode_z": 22.0,
-                "notes": f"{metrics['thread_callout']} with +{clr:g} mm radial clearance",
-                "triangles": _mesh_revolve_profile(cap_prof, segs=48, z_offset=body_h - 6.0),
+                "printable": True,
+                "notes": f"Internal helical {metrics['thread_callout']} (+{clr:g} mm radial print clearance)",
+                "triangles": cap_tris,
             },
             {
                 "key": "03_gasket_ring",
                 "name": f"Silicone Gasket ({metrics['oring_dash']})",
-                "material": "Food-grade Silicone 70A",
+                "material": "Food-grade Silicone 70A (Buy Off-the-Shelf)",
                 "color": "#ef4444",
                 "explode_z": 12.0,
-                "notes": f"{metrics['oring_dash']} (CS {metrics['oring_cs_mm']} mm, 20% squeeze)",
-                "triangles": _mesh_torus(neck_r_out - 0.2, oring_r_minor, body_h - 6.5),
+                "printable": False,
+                "notes": f"Buy {metrics['oring_dash']} (ID {metrics['oring_id_mm']} mm, CS {metrics['oring_cs_mm']} mm, {metrics['oring_squeeze_pct']}% squeeze)",
+                "triangles": _mesh_torus(groove_r + oring_r_minor * 0.55, oring_r_minor, (groove_z0 + groove_z1) / 2.0),
             },
             {
                 "key": "04_dispensing_insert",
@@ -349,6 +551,7 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
                 "material": "PP / PETG",
                 "color": "#22c55e",
                 "explode_z": 16.0,
+                "printable": True,
                 "notes": f"Snap-fit insert with {clr:g} mm print clearance",
                 "triangles": _mesh_revolve_profile(insert_prof, segs=40, z_offset=body_h - 6.0),
             },
@@ -367,6 +570,7 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
                 "material": params.get("material", "ABS / PETG"),
                 "color": "#38bdf8",
                 "explode_z": 0.0,
+                "printable": True,
                 "notes": f"{w:.1f}×{d:.1f}×{body_h:.1f} mm hollow housing, {wall:g} mm wall",
                 "triangles": _mesh_hollow_box(w, d, body_h, wall, z_offset=0.0),
             },
@@ -376,6 +580,7 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
                 "material": "ABS / PETG",
                 "color": "#f97316",
                 "explode_z": -18.0,
+                "printable": True,
                 "notes": f"Bottom closure with {clr:g} mm snap clearance",
                 "triangles": _mesh_box(w + 0.4, d + 0.4, cap_h, z_offset=-cap_h),
             },
@@ -385,6 +590,7 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
                 "material": "PP / PETG",
                 "color": "#a855f7",
                 "explode_z": 14.0,
+                "printable": True,
                 "notes": "Anti-backflow / fluid-control internal divider",
                 "triangles": _mesh_box(max(4.0, w - 2 * wall - 2 * clr), max(4.0, d - 2 * wall - 2 * clr), 2.0, z_offset=body_h * 0.65),
             },
@@ -394,6 +600,7 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
                 "material": "ABS / PETG",
                 "color": "#22c55e",
                 "explode_z": 24.0,
+                "printable": True,
                 "notes": f"Tapered output nozzle ({nozzle_h:.1f} mm)",
                 "triangles": _mesh_revolve_profile([
                     (max(1.5, d * 0.22), 0.0), (d * 0.42, 0.0),
@@ -402,38 +609,92 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
             },
         ]
 
-    # Default: tubular_device / custom_mechanical (5-part cylindrical assembly like PuffBubble)
-    cap_h = max(10.0, length * 0.14)
-    mp_h = max(14.0, length * 0.20)
+    # Default: tubular_device / custom_mechanical (5-part functional cylindrical assembly)
+    cap_h = max(11.0, length * 0.15)
+    mp_h = max(16.0, length * 0.22)
     mesh_h = max(5.0, length * 0.07)
-    body_h = max(20.0, length - mp_h * 0.7)
-    thread_r = max(r_in + wall * 0.55, r_out - 0.6)
-    groove_r = max(r_in + 0.4, r_out - metrics["gland_depth_mm"] * 0.5)
+    body_h = max(24.0, length - mp_h * 0.7)
+    thread_zone_h = max(6.0, cap_h * 0.65)
+    thread_r = max(r_in + wall * 0.55, r_out - thread_depth - 0.25)
+    groove_r = max(r_in + 0.40, r_out - metrics["gland_depth_mm"] * 0.65)
+    groove_z0 = thread_zone_h
+    groove_z1 = groove_z0 + metrics["gland_width_mm"]
 
-    # 1. Body tube with threaded lower collar + O-ring groove
+    # 1. Body tube with real external helical threads + AS568 O-ring compression groove
     body_prof = [
-        (r_in, 0.0), (thread_r, 0.0), (thread_r, cap_h * 0.65),
-        (groove_r, cap_h * 0.65), (groove_r, cap_h * 0.65 + metrics["gland_width_mm"]),
-        (r_out, cap_h * 0.65 + metrics["gland_width_mm"]),
-        (r_out, body_h), (r_in, body_h),
+        (r_in, 0.0), (thread_r, 0.0), (thread_r, groove_z0),
+        (groove_r, groove_z0), (groove_r, groove_z1),
+        (r_out, groove_z1), (r_out, body_h), (r_in, body_h),
     ]
+    body_tris = _mesh_revolve_profile(body_prof, segs=48, z_offset=0.0)
+    turns = max(1.5, min(4.5, (thread_zone_h - 1.2) / pitch))
+    body_tris.extend(_mesh_helical_thread(
+        r_base=thread_r - 0.05,
+        thread_depth=thread_depth,
+        pitch=pitch,
+        turns=turns,
+        z_start=0.6,
+        internal=False,
+    ))
 
-    # 2. Screw-off threaded fill cap (distal / bottom end)
-    cap_r_in = thread_r + clr
+    # Optional isolated internal coaxial airway tube (separates central airway from liquid reservoir)
+    airway_note = ""
+    if metrics["include_internal_airway"] and metrics["airway_od_mm"] > 2.2:
+        aw_r_out = metrics["airway_od_mm"] / 2.0
+        aw_r_in = max(0.8, aw_r_out - 0.85)
+        aw_z0 = groove_z1 + 4.0
+        aw_z1 = body_h - 2.0
+        if aw_z1 > aw_z0 + 4.0:
+            airway_prof = [
+                (aw_r_in, aw_z0), (aw_r_out, aw_z0),
+                (aw_r_out, aw_z1), (aw_r_in, aw_z1),
+            ]
+            body_tris.extend(_mesh_revolve_profile(airway_prof, segs=32, z_offset=0.0))
+            # Support baffle flange connecting airway tube to outer wall near top
+            baffle_z0 = aw_z1 - 2.0
+            baffle_prof = [
+                (aw_r_out - 0.1, baffle_z0), (r_in + 0.05, baffle_z0),
+                (r_in + 0.05, aw_z1), (aw_r_out - 0.1, aw_z1),
+            ]
+            body_tris.extend(_mesh_revolve_profile(baffle_prof, segs=32, z_offset=0.0))
+            airway_note = f" + isolated {metrics['airway_od_mm']} mm coaxial airway"
+
+    # 2. Screw-off threaded fill cap with real internal helical threads
+    cap_r_in = thread_r + thread_depth + clr
     cap_r_out = cap_r_in + wall + 0.5
     cap_prof = [
-        (0.0, -wall * 1.4), (cap_r_out, -wall * 1.4), (cap_r_out, cap_h * 0.75),
-        (cap_r_in, cap_h * 0.75), (cap_r_in, 0.0), (0.0, 0.0),
+        (0.0, -wall * 1.4), (cap_r_out, -wall * 1.4), (cap_r_out, thread_zone_h + 1.0),
+        (cap_r_in, thread_zone_h + 1.0), (cap_r_in, 0.0), (0.0, 0.0),
     ]
+    cap_tris = _mesh_revolve_profile(cap_prof, segs=48, z_offset=0.0)
+    cap_tris.extend(_mesh_helical_thread(
+        r_base=cap_r_in + 0.05,
+        thread_depth=thread_depth,
+        pitch=pitch,
+        turns=max(1.5, turns - 0.2),
+        z_start=0.8,
+        internal=True,
+    ))
 
-    # 3. Tapered blow-in mouthpiece (proximal / top end) with snap-fit spigot
+    # 3. Blow-in mouthpiece with recessed press-fit silicone check-valve seat
     spigot_r_out = max(1.5, r_in - clr)
-    bore_r = max(1.2, spigot_r_out * 0.55)
-    mp_tip_r = max(bore_r + 1.0, r_out * 0.72)
-    mp_prof = [
-        (bore_r, -6.0), (spigot_r_out, -6.0), (spigot_r_out, 0.0),
-        (r_out, 0.0), (mp_tip_r, mp_h), (bore_r, mp_h),
-    ]
+    valve_seat_r = min(spigot_r_out - 0.6, metrics["valve_seat_id_mm"] / 2.0)
+    bore_r = max(1.0, min(valve_seat_r - 0.6, spigot_r_out * 0.45))
+    mp_tip_r = max(bore_r + 1.2, r_out * 0.72)
+    if metrics["include_internal_airway"] and valve_seat_r > bore_r + 0.25:
+        # Stepped bore: narrow airway at lip end, recessed press-fit pocket for silicone check valve at spigot end
+        mp_prof = [
+            (valve_seat_r, -6.5), (spigot_r_out, -6.5), (spigot_r_out, 0.0),
+            (r_out, 0.0), (mp_tip_r, mp_h), (bore_r, mp_h),
+            (bore_r, -2.0), (valve_seat_r, -2.0),
+        ]
+        valve_note = f" + Ø{metrics['valve_seat_id_mm']} mm press-fit seat for Ø{metrics['valve_od_mm']} mm silicone check valve"
+    else:
+        mp_prof = [
+            (bore_r, -6.0), (spigot_r_out, -6.0), (spigot_r_out, 0.0),
+            (r_out, 0.0), (mp_tip_r, mp_h), (bore_r, mp_h),
+        ]
+        valve_note = ""
 
     # 4. Snap-in stainless mesh / nozzle retaining ring
     ring_r_out = max(1.8, r_in - clr)
@@ -443,8 +704,8 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
         (r_out * 0.96, mesh_h), (r_out * 0.96, mesh_h + 1.4), (ring_r_in, mesh_h + 1.4),
     ]
 
-    # 5. Silicone O-ring seal
-    oring_z = cap_h * 0.65 + metrics["gland_width_mm"] / 2.0
+    # 5. Off-the-shelf Silicone O-ring seal
+    oring_z = (groove_z0 + groove_z1) / 2.0
 
     return [
         {
@@ -453,8 +714,9 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
             "material": params.get("material", "Tritan TX2001 / PETG"),
             "color": "#38bdf8",
             "explode_z": 0.0,
-            "notes": f"OD {od:g} mm, ID {r_in*2:.2f} mm, wall {wall:g} mm, {metrics['usable_ml']} mL usable reservoir",
-            "triangles": _mesh_revolve_profile(body_prof, segs=48, z_offset=0.0),
+            "printable": True,
+            "notes": f"OD {od:g} mm, ID {r_in*2:.2f} mm, {metrics['usable_ml']} mL usable, helical {metrics['thread_callout']}, {metrics['oring_dash']} groove{airway_note}",
+            "triangles": body_tris,
         },
         {
             "key": "02_threaded_cap",
@@ -462,35 +724,39 @@ def build_parts(params: dict[str, Any]) -> list[dict[str, Any]]:
             "material": "ABS / PLA+",
             "color": "#f97316",
             "explode_z": -22.0,
-            "notes": f"{metrics['thread_callout']} with +{clr:g} mm 3D-print radial clearance",
-            "triangles": _mesh_revolve_profile(cap_prof, segs=48, z_offset=0.0),
+            "printable": True,
+            "notes": f"Internal helical {metrics['thread_callout']} (+{clr:g} mm 3D-print radial clearance)",
+            "triangles": cap_tris,
         },
         {
             "key": "03_mouthpiece",
-            "name": "Blow-In Mouthpiece & Baffle",
+            "name": "Blow-In Mouthpiece & Valve Seat",
             "material": "Food-grade ABS / PETG",
             "color": "#22c55e",
             "explode_z": 24.0,
-            "notes": f"Tapered ergonomic tip, snap-fit spigot (-{clr:g} mm clearance)",
+            "printable": True,
+            "notes": f"Tapered ergonomic tip, snap-fit spigot (-{clr:g} mm){valve_note}",
             "triangles": _mesh_revolve_profile(mp_prof, segs=48, z_offset=body_h),
         },
         {
             "key": "04_mesh_ring",
             "name": "Snap-In Mesh / Nozzle Ring",
-            "material": "PP / 316L Mesh Insert",
+            "material": "PP / PETG",
             "color": "#a855f7",
             "explode_z": 12.0,
-            "notes": f"Retains 316L stainless mesh screen (-{clr:g} mm snap clearance)",
+            "printable": True,
+            "notes": f"Retains Ø{round(max(4.0, metrics['id_mm'] - 2 * clr), 1)} mm 316L stainless mesh disc (-{clr:g} mm snap clearance)",
             "triangles": _mesh_revolve_profile(ring_prof, segs=40, z_offset=body_h - mesh_h - 4.0),
         },
         {
             "key": "05_oring_seal",
             "name": f"Silicone O-Ring ({metrics['oring_dash']})",
-            "material": "Food-grade Silicone 70A",
+            "material": "Food-grade Silicone 70A (Buy Off-the-Shelf)",
             "color": "#ef4444",
             "explode_z": -10.0,
-            "notes": f"{metrics['oring_dash']} · CS {metrics['oring_cs_mm']} mm · gland {metrics['gland_width_mm']}×{metrics['gland_depth_mm']} mm",
-            "triangles": _mesh_torus(groove_r + oring_r_minor * 0.6, oring_r_minor, oring_z),
+            "printable": False,
+            "notes": f"Buy {metrics['oring_dash']} · ID {metrics['oring_id_mm']} mm · CS {metrics['oring_cs_mm']} mm · gland {metrics['gland_width_mm']}×{metrics['gland_depth_mm']} mm ({metrics['oring_squeeze_pct']}% squeeze)",
+            "triangles": _mesh_torus(groove_r + oring_r_minor * 0.55, oring_r_minor, oring_z),
         },
     ]
 
@@ -504,184 +770,210 @@ def generate_scad(project_title: str, params: dict[str, Any]) -> str:
     length = float(params.get("length_mm", 95.0))
     wall = float(params.get("wall_mm", 1.2))
     clr = float(params.get("print_clearance_mm", 0.25))
-    safe = (project_title or "Product").replace('"', "'")
+    template_key = params.get("template_key", "tubular_device")
+    safe_title = (project_title or "Mechanical Product").replace('"', "'")
 
-    return f"""// SpecForge Mechanical CAD — {safe}
-// Template: {params.get('template_key', 'tubular_device')} | Mode: {params.get('mode', 'print_3d')}
-// Thread: {m['thread_callout']} | O-Ring: {m['oring_dash']} (gland {m['gland_width_mm']}x{m['gland_depth_mm']} mm)
-// Internal Volume: {m['usable_ml']} mL usable / {m['max_bore_ml']} mL max bore
-// Draft Angle (Production): {m['draft_angle_deg']} deg | General Tolerance: +/-0.15 mm (ISO 2768-m)
+    return f"""// =========================================================================
+// SpecForge Parametric Functional Mechanical CAD — {safe_title}
+// Template: {template_key} | Mode: {params.get('mode', 'print_3d')}
+// Thread: {m['thread_callout']} | O-Ring: {m['oring_dash']} ({m['oring_squeeze_pct']}% squeeze)
+// Valve Seat: Ø{m['valve_seat_id_mm']} mm (for Ø{m['valve_od_mm']} mm silicone check valve)
+// Draft Angle: {m['draft_angle_deg']} deg | Print Clearance: {clr} mm
+// =========================================================================
 
-$fn = 64;
-part = "all";       // "all", "body", "cap", "mouthpiece", "mesh_ring", "oring"
-exploded = 0;       // 0 = assembled, 1 = exploded view
+$fn = 72;
 
-od = {od};
-wall = {wall};
-id = od - 2 * wall;
-total_len = {length};
-clearance = {clr};
-cap_h = max(10, total_len * 0.14);
-mp_h = max(14, total_len * 0.20);
-body_h = total_len - mp_h * 0.7;
+outer_d       = {od};
+total_len     = {length};
+wall          = {wall};
+clearance     = {clr};
+thread_pitch  = {m['thread_pitch_mm']};
+gland_w       = {m['gland_width_mm']};
+gland_d       = {m['gland_depth_mm']};
+oring_cs      = {m['oring_cs_mm']};
+valve_seat_id = {m['valve_seat_id_mm']};
+airway_od     = {m['airway_od_mm']};
+include_airway = {'true' if m['include_internal_airway'] else 'false'};
+explode       = 0;   // Set to 15..25 for exploded assembly view
+
+inner_d = outer_d - 2 * wall;
+cap_h   = max(11, total_len * 0.15);
+mp_h    = max(16, total_len * 0.22);
+body_h  = max(24, total_len - mp_h * 0.7);
 
 module body_tube() {{
-    color("DeepSkyBlue")
-    difference() {{
-        union() {{
-            cylinder(d = od - 1.2, h = cap_h * 0.65);
-            translate([0, 0, cap_h * 0.65])
-                cylinder(d = od, h = body_h - cap_h * 0.65);
+    color("#38bdf8")
+    union() {{
+        difference() {{
+            union() {{
+                cylinder(d = outer_d - 1.2, h = cap_h * 0.65);
+                translate([0, 0, cap_h * 0.65])
+                    cylinder(d = outer_d - gland_d, h = gland_w);
+                translate([0, 0, cap_h * 0.65 + gland_w])
+                    cylinder(d = outer_d, h = body_h - cap_h * 0.65 - gland_w);
+            }}
+            translate([0, 0, -1])
+                cylinder(d = inner_d, h = body_h + 2);
         }}
-        translate([0, 0, -0.5])
-            cylinder(d = id, h = body_h + 1);
+        if (include_airway && airway_od > 2.2) {{
+            translate([0, 0, cap_h * 0.65 + gland_w + 4])
+            difference() {{
+                cylinder(d = airway_od, h = body_h - cap_h * 0.65 - gland_w - 6);
+                translate([0, 0, -1])
+                    cylinder(d = max(1.6, airway_od - 1.7), h = body_h);
+            }}
+        }}
     }}
 }}
 
 module threaded_cap() {{
-    color("Orange")
-    translate([0, 0, exploded ? -22 : 0])
+    color("#f97316")
+    translate([0, 0, -explode])
     difference() {{
         translate([0, 0, -wall * 1.4])
-            cylinder(d = od + 2 * clearance + 1.0, h = cap_h * 0.75 + wall * 1.4);
-        cylinder(d = od - 1.2 + 2 * clearance, h = cap_h);
+            cylinder(d = outer_d + 2 * clearance + 1.2, h = cap_h * 0.75 + wall * 1.4);
+        translate([0, 0, 0])
+            cylinder(d = outer_d - 1.2 + 2 * clearance, h = cap_h);
     }}
 }}
 
 module mouthpiece() {{
-    color("LimeGreen")
-    translate([0, 0, body_h + (exploded ? 24 : 0)])
+    color("#22c55e")
+    translate([0, 0, body_h + explode])
     difference() {{
         union() {{
-            translate([0, 0, -6]) cylinder(d = id - 2 * clearance, h = 6);
-            cylinder(d1 = od, d2 = od * 0.72, h = mp_h);
+            translate([0, 0, -6.5])
+                cylinder(d = inner_d - 2 * clearance, h = 6.5);
+            cylinder(d1 = outer_d, d2 = outer_d * 0.72, h = mp_h);
         }}
-        translate([0, 0, -7]) cylinder(d = max(2.4, id * 0.55), h = mp_h + 8);
+        translate([0, 0, -7])
+            cylinder(d = max(2.2, (inner_d - 2 * clearance) * 0.45), h = mp_h + 9);
+        if (include_airway) {{
+            // Recessed press-fit seat for off-the-shelf silicone check valve
+            translate([0, 0, -7])
+                cylinder(d = valve_seat_id, h = 5.0);
+        }}
     }}
 }}
 
 module mesh_ring() {{
-    color("MediumOrchid")
-    translate([0, 0, body_h - 10 + (exploded ? 12 : 0)])
+    color("#a855f7")
+    translate([0, 0, body_h - 9 + explode * 0.5])
     difference() {{
-        cylinder(d = id - 2 * clearance, h = 6);
-        translate([0, 0, -0.5]) cylinder(d = max(2.0, id - 2 * wall), h = 7);
+        union() {{
+            cylinder(d = inner_d - 2 * clearance, h = 5);
+            translate([0, 0, 5])
+                cylinder(d = outer_d * 0.96, h = 1.4);
+        }}
+        translate([0, 0, -1])
+            cylinder(d = max(2.0, inner_d - 2 * clearance - 2 * wall), h = 9);
     }}
 }}
 
 module oring_seal() {{
-    color("Crimson")
-    translate([0, 0, cap_h * 0.65 + 1.2 + (exploded ? -10 : 0)])
+    color("#ef4444")
+    translate([0, 0, cap_h * 0.65 + gland_w / 2 - explode * 0.4])
     rotate_extrude()
-        translate([od / 2 - 0.5, 0, 0])
-            circle(d = {m['oring_cs_mm']});
+        translate([(outer_d - gland_d) / 2 + oring_cs * 0.25, 0, 0])
+            circle(d = oring_cs);
 }}
 
-if (part == "all" || part == "body") body_tube();
-if (part == "all" || part == "cap") threaded_cap();
-if (part == "all" || part == "mouthpiece") mouthpiece();
-if (part == "all" || part == "mesh_ring") mesh_ring();
-if (part == "all" || part == "oring") oring_seal();
+// Full assembly (comment out parts to export individual STLs)
+body_tube();
+threaded_cap();
+mouthpiece();
+mesh_ring();
+oring_seal();
 """
 
 
 # ---------------------------------------------------------------------------
-# 2D Dimensioned Technical Drawing (.svg)
+# 2D Dimensioned Technical Drawing (SVG)
 # ---------------------------------------------------------------------------
 def generate_2d_drawing_svg(project_title: str, params: dict[str, Any]) -> str:
     m = compute_cad_metrics(params)
     od = float(params.get("outer_diameter_mm", 15.0))
     length = float(params.get("length_mm", 95.0))
     wall = float(params.get("wall_mm", 1.2))
-    id_mm = m["id_mm"]
-    safe_title = (project_title or "Mechanical Assembly").replace("&", "&amp;").replace("<", "&lt;")
+    safe_title = (project_title or "Mechanical Product").replace("&", "&amp;").replace("<", "&lt;")
 
-    # Scale cylinder side section cleanly into 760x440 sheet
-    scale = min(420.0 / max(length, 20.0), 140.0 / max(od, 6.0))
-    draw_l = length * scale
-    draw_od = od * scale
-    draw_id = id_mm * scale
-    x0 = 90.0
-    yc = 175.0
-    y_top = yc - draw_od / 2.0
-    y_bot = yc + draw_od / 2.0
-    yi_top = yc - draw_id / 2.0
-    yi_bot = yc + draw_id / 2.0
+    scale = min(4.2, 420.0 / max(length, 40.0))
+    draw_len = length * scale
+    draw_od = max(36.0, min(140.0, od * scale * 2.2))
+    draw_wall = max(5.0, (wall / max(od, 1.0)) * draw_od)
+    x0 = 110.0
+    y_mid = 170.0
+    y_top = y_mid - draw_od / 2.0
+    y_bot = y_mid + draw_od / 2.0
+    cap_px = draw_len * 0.15
+    mp_px = draw_len * 0.22
+    airway_svg = ""
+    if m["include_internal_airway"]:
+        aw_h = max(8.0, draw_od * 0.28)
+        airway_svg = f"""
+  <rect x="{x0 + cap_px + 12:.1f}" y="{y_mid - aw_h/2:.1f}" width="{draw_len - cap_px - mp_px - 16:.1f}" height="{aw_h:.1f}" fill="#e0f2fe" stroke="#0284c7" stroke-width="1" stroke-dasharray="3,2"/>
+  <text x="{x0 + draw_len*0.48:.1f}" y="{y_mid + 3:.1f}" text-anchor="middle" font-size="8.5" fill="#0369a1">Isolated Airway (Ø{m['airway_od_mm']} mm) · Valve Seat Ø{m['valve_seat_id_mm']} mm</text>"""
 
-    # End view circle
-    ex = 620.0
-    er_out = min(58.0, max(24.0, draw_od / 2.0))
-    er_in = er_out * (id_mm / od) if od > 0 else er_out * 0.7
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 400" width="100%" style="background:#ffffff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
+  <rect x="8" y="8" width="804" height="384" fill="none" stroke="#1e293b" stroke-width="2"/>
+  <rect x="8" y="330" width="804" height="62" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
+  <line x1="360" y1="330" x2="360" y2="392" stroke="#1e293b" stroke-width="1"/>
+  <line x1="600" y1="330" x2="600" y2="392" stroke="#1e293b" stroke-width="1"/>
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440">
-  <defs>
-    <style>
-      .sheet {{ fill: #ffffff; stroke: #0f172a; stroke-width: 2; }}
-      .outline {{ fill: #e0f2fe; stroke: #0f172a; stroke-width: 1.8; }}
-      .bore {{ fill: #ffffff; stroke: #0284c7; stroke-width: 1.2; stroke-dasharray: 5 3; }}
-      .center {{ stroke: #94a3b8; stroke-width: 0.9; stroke-dasharray: 8 4 2 4; }}
-      .dim {{ stroke: #334155; stroke-width: 1; }}
-      .txt {{ font-family: system-ui, -apple-system, sans-serif; font-size: 11px; fill: #0f172a; }}
-      .hdr {{ font-family: system-ui, -apple-system, sans-serif; font-size: 13px; font-weight: 700; fill: #0f172a; }}
-      .sub {{ font-family: system-ui, -apple-system, sans-serif; font-size: 10px; fill: #475569; }}
-    </style>
-  </defs>
+  <text x="20" y="32" font-size="13" font-weight="bold" fill="#0f172a">SECTION A-A — FUNCTIONAL ASSEMBLY &amp; MATING HARDWARE (DIMENSIONS IN MM)</text>
+  <line x1="70" y1="{y_mid:.1f}" x2="{x0 + draw_len + 70:.1f}" y2="{y_mid:.1f}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="10,4,2,4"/>
 
-  <rect x="8" y="8" width="744" height="424" class="sheet" rx="4"/>
-  <line x1="8" y1="330" x2="752" y2="330" stroke="#0f172a" stroke-width="1.2"/>
+  <!-- Threaded Cap -->
+  <rect x="{x0:.1f}" y="{y_top - 4:.1f}" width="{cap_px:.1f}" height="{draw_od + 8:.1f}" fill="#ffedd5" stroke="#c2410c" stroke-width="1.8" rx="3"/>
+  <text x="{x0 + cap_px/2:.1f}" y="{y_top - 12:.1f}" text-anchor="middle" font-size="10" fill="#c2410c">Cap ({m['thread_callout']})</text>
 
-  <!-- Section A-A Longitudinal View -->
-  <text x="{x0}" y="38" class="hdr">SECTION A-A · LONGITUDINAL ASSEMBLY (mm)</text>
-  <line x1="{x0 - 20}" y1="{yc}" x2="{x0 + draw_l + 20}" y2="{yc}" class="center"/>
+  <!-- Main Body Tube -->
+  <rect x="{x0 + cap_px:.1f}" y="{y_top:.1f}" width="{draw_len - cap_px - mp_px:.1f}" height="{draw_od:.1f}" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.8"/>
+  <rect x="{x0 + cap_px + 2:.1f}" y="{y_top + draw_wall:.1f}" width="{draw_len - cap_px - mp_px - 4:.1f}" height="{draw_od - 2*draw_wall:.1f}" fill="#ffffff" stroke="#0369a1" stroke-width="1" stroke-dasharray="4,3"/>
+  {airway_svg}
 
-  <!-- Outer body -->
-  <rect x="{x0}" y="{y_top}" width="{draw_l}" height="{draw_od}" class="outline" rx="3"/>
-  <!-- Inner bore -->
-  <rect x="{x0 + 12}" y="{yi_top}" width="{max(10.0, draw_l - 24)}" height="{draw_id}" class="bore"/>
-  <!-- Cap & Mouthpiece zone dividers -->
-  <line x1="{x0 + draw_l * 0.16}" y1="{y_top}" x2="{x0 + draw_l * 0.16}" y2="{y_bot}" stroke="#f97316" stroke-width="2"/>
-  <line x1="{x0 + draw_l * 0.80}" y1="{y_top}" x2="{x0 + draw_l * 0.80}" y2="{y_bot}" stroke="#16a34a" stroke-width="2"/>
-  <!-- O-Ring dots -->
-  <circle cx="{x0 + draw_l * 0.16}" cy="{y_top + 2}" r="3.5" fill="#ef4444"/>
-  <circle cx="{x0 + draw_l * 0.16}" cy="{y_bot - 2}" r="3.5" fill="#ef4444"/>
+  <!-- O-Ring Gland Callout -->
+  <circle cx="{x0 + cap_px + 4:.1f}" cy="{y_top + 4:.1f}" r="4.5" fill="#ef4444"/>
+  <circle cx="{x0 + cap_px + 4:.1f}" cy="{y_bot - 4:.1f}" r="4.5" fill="#ef4444"/>
+  <line x1="{x0 + cap_px + 4:.1f}" y1="{y_bot + 2:.1f}" x2="{x0 + cap_px + 28:.1f}" y2="{y_bot + 38:.1f}" stroke="#b91c1c" stroke-width="1"/>
+  <text x="{x0 + cap_px + 32:.1f}" y="{y_bot + 42:.1f}" font-size="10" fill="#b91c1c">{m['oring_dash']} · Gland {m['gland_width_mm']}×{m['gland_depth_mm']} mm ({m['oring_squeeze_pct']}% squeeze)</text>
 
-  <!-- Length dimension -->
-  <line x1="{x0}" y1="{y_bot + 26}" x2="{x0 + draw_l}" y2="{y_bot + 26}" class="dim"/>
-  <line x1="{x0}" y1="{y_bot + 4}" x2="{x0}" y2="{y_bot + 32}" class="dim"/>
-  <line x1="{x0 + draw_l}" y1="{y_bot + 4}" x2="{x0 + draw_l}" y2="{y_bot + 32}" class="dim"/>
-  <text x="{x0 + draw_l / 2}" y="{y_bot + 42}" text-anchor="middle" class="txt">L = {length:g} ± 0.15 mm</text>
+  <!-- Mouthpiece -->
+  <polygon points="{x0 + draw_len - mp_px:.1f},{y_top:.1f} {x0 + draw_len:.1f},{y_top + draw_od*0.14:.1f} {x0 + draw_len:.1f},{y_bot - draw_od*0.14:.1f} {x0 + draw_len - mp_px:.1f},{y_bot:.1f}" fill="#dcfce7" stroke="#15803d" stroke-width="1.8"/>
+  <text x="{x0 + draw_len - mp_px/2:.1f}" y="{y_top - 12:.1f}" text-anchor="middle" font-size="10" fill="#15803d">Mouthpiece + Valve Seat</text>
 
-  <!-- OD dimension -->
-  <line x1="{x0 - 24}" y1="{y_top}" x2="{x0 - 24}" y2="{y_bot}" class="dim"/>
-  <line x1="{x0 - 30}" y1="{y_top}" x2="{x0 - 4}" y2="{y_top}" class="dim"/>
-  <line x1="{x0 - 30}" y1="{y_bot}" x2="{x0 - 4}" y2="{y_bot}" class="dim"/>
-  <text x="{x0 - 32}" y="{yc + 4}" text-anchor="end" class="txt">Ø{od:g}</text>
+  <!-- Overall Length Dimension -->
+  <line x1="{x0:.1f}" y1="68" x2="{x0 + draw_len:.1f}" y2="68" stroke="#0f172a" stroke-width="1.2"/>
+  <line x1="{x0:.1f}" y1="60" x2="{x0:.1f}" y2="{y_top - 6:.1f}" stroke="#64748b" stroke-width="0.8"/>
+  <line x1="{x0 + draw_len:.1f}" y1="60" x2="{x0 + draw_len:.1f}" y2="{y_top + 6:.1f}" stroke="#64748b" stroke-width="0.8"/>
+  <text x="{x0 + draw_len/2:.1f}" y="62" text-anchor="middle" font-size="11" font-weight="bold" fill="#0f172a">L = {length:g} ±0.20 mm</text>
 
-  <!-- Callouts -->
-  <text x="{x0 + draw_l * 0.08}" y="{y_top - 14}" text-anchor="middle" class="sub">Fill Cap ({m['thread_callout']})</text>
-  <text x="{x0 + draw_l * 0.48}" y="{y_top - 14}" text-anchor="middle" class="sub">Reservoir Bore Ø{id_mm} mm · Wall {wall:g} mm</text>
-  <text x="{x0 + draw_l * 0.90}" y="{y_top - 14}" text-anchor="middle" class="sub">Mouthpiece</text>
+  <!-- Outer Diameter Dimension -->
+  <line x1="{x0 + draw_len + 36:.1f}" y1="{y_top:.1f}" x2="{x0 + draw_len + 36:.1f}" y2="{y_bot:.1f}" stroke="#0f172a" stroke-width="1.2"/>
+  <text x="{x0 + draw_len + 44:.1f}" y="{y_mid - 6:.1f}" font-size="11" font-weight="bold" fill="#0f172a">Ø{od:g} OD</text>
+  <text x="{x0 + draw_len + 44:.1f}" y="{y_mid + 10:.1f}" font-size="10" fill="#334155">Ø{m['id_mm']} ID</text>
+  <text x="{x0 + draw_len + 44:.1f}" y="{y_mid + 24:.1f}" font-size="10" fill="#334155">Wall {wall:g} mm</text>
 
-  <!-- End View -->
-  <text x="{ex}" y="38" text-anchor="middle" class="hdr">END VIEW</text>
-  <circle cx="{ex}" cy="{yc}" r="{er_out}" class="outline"/>
-  <circle cx="{ex}" cy="{yc}" r="{er_in}" class="bore"/>
-  <line x1="{ex - er_out - 12}" y1="{yc}" x2="{ex + er_out + 12}" y2="{yc}" class="center"/>
-  <line x1="{ex}" y1="{yc - er_out - 12}" x2="{ex}" y2="{yc + er_out + 12}" class="center"/>
-  <text x="{ex}" y="{yc + er_out + 22}" text-anchor="middle" class="txt">OD Ø{od:g} / ID Ø{id_mm} mm</text>
-  <text x="{ex}" y="{yc + er_out + 38}" text-anchor="middle" class="sub">Wall: {wall:g} ± 0.05 mm</text>
+  <!-- Engineering Notes -->
+  <text x="20" y="305" font-size="10" fill="#334155">NOTES: 1. General tol ±0.15 mm (ISO 2768-m).  2. Draft {m['draft_angle_deg']}° min on molded walls.  3. 3D-print radial clearance: {m['print_clearance_mm']} mm.  4. Usable vol: {m['usable_ml']} mL.</text>
 
-  <!-- Title Block & Factory Notes -->
-  <text x="24" y="352" class="hdr">{safe_title} — Mechanical Engineering Drawing</text>
-  <text x="24" y="370" class="txt">Thread: {m['thread_callout']}   |   Seal: {m['oring_dash']} (Gland {m['gland_width_mm']}×{m['gland_depth_mm']} mm, 20% squeeze)</text>
-  <text x="24" y="388" class="txt">Volume: {m['usable_ml']} mL usable ({m['max_bore_ml']} mL max bore)   |   Draft Angle: {m['draft_angle_deg']}° (textured +1°)</text>
-  <text x="24" y="406" class="sub">Tolerances: ISO 2768-m (±0.15 mm general, ±0.05 mm sealing surfaces) · 3D-Print Clearance: {m['print_clearance_mm']} mm · Mode: {params.get('mode', 'print_3d')}</text>
-  <text x="736" y="418" text-anchor="end" class="sub">SpecForge CAD</text>
+  <!-- Title Block -->
+  <text x="20" y="352" font-size="12" font-weight="bold" fill="#0f172a">{safe_title}</text>
+  <text x="20" y="370" font-size="10" fill="#475569">Template: {params.get('template_key')} | Mode: {params.get('mode')}</text>
+  <text x="20" y="384" font-size="10" fill="#475569">Material: {params.get('material', 'PETG / Tritan')}</text>
+
+  <text x="372" y="352" font-size="10" font-weight="bold" fill="#0f172a">MATING HARDWARE SPECS</text>
+  <text x="372" y="368" font-size="10" fill="#334155">Thread: {m['thread_callout']}</text>
+  <text x="372" y="384" font-size="10" fill="#334155">Seal: {m['oring_dash']} · Valve Seat Ø{m['valve_seat_id_mm']} mm</text>
+
+  <text x="612" y="352" font-size="10" font-weight="bold" fill="#0f172a">SPECFORGE CAD</text>
+  <text x="612" y="368" font-size="10" fill="#334155">UNITS: MILLIMETERS</text>
+  <text x="612" y="384" font-size="10" fill="#334155">SCALE: NTS · REV 2</text>
 </svg>"""
 
 
 # ---------------------------------------------------------------------------
-# ZIP Bundle Builder
+# ZIP Bundle Builder (STLs + OpenSCAD + SVG + Print Settings + Prototype Kit)
 # ---------------------------------------------------------------------------
 def build_zip_bundle(project, params: dict[str, Any]) -> bytes:
     parts = build_parts(params)
@@ -696,7 +988,7 @@ def build_zip_bundle(project, params: dict[str, Any]) -> bytes:
         zf.writestr("assembly.stl", triangles_to_binary_stl(all_tris, f"SpecForge {project.title} Assembly"))
         zf.writestr("assembly.scad", generate_scad(project.title or "Product", params))
         zf.writestr("drawing_2d.svg", generate_2d_drawing_svg(project.title or "Product", params))
-        print_guide = f"""SpecForge 3D-Print & Production Package — {project.title}
+        print_guide = f"""SpecForge 3D-Print & Functional Prototype Package — {project.title}
 ================================================================
 Template:          {params.get('template_key')}
 Mode:              {params.get('mode')}
@@ -705,25 +997,32 @@ Overall Length:    {params.get('length_mm')} mm
 Wall Thickness:    {params.get('wall_mm')} mm
 Inner Bore ID:     {m['id_mm']} mm
 Usable Volume:     {m['usable_ml']} mL (Max bore: {m['max_bore_ml']} mL)
-Thread Callout:    {m['thread_callout']}
-O-Ring Seal:       {m['oring_dash']} (CS {m['oring_cs_mm']} mm, Gland {m['gland_width_mm']}x{m['gland_depth_mm']} mm)
+Thread Callout:    {m['thread_callout']} (pitch {m['thread_pitch_mm']} mm)
+O-Ring Seal:       {m['oring_dash']} (ID {m['oring_id_mm']} mm, CS {m['oring_cs_mm']} mm, Gland {m['gland_width_mm']}x{m['gland_depth_mm']} mm, {m['oring_squeeze_pct']}% squeeze)
+Internal Airway:   {'Enabled (Ø' + str(m['airway_od_mm']) + ' mm coaxial tube)' if m['include_internal_airway'] else 'Disabled'}
+Check-Valve Seat:  Ø{m['valve_seat_id_mm']} mm press-fit pocket for Ø{m['valve_od_mm']} mm silicone check valve
 Mold Draft Angle:  {m['draft_angle_deg']} deg
 3D-Print Clearance:{m['print_clearance_mm']} mm
 
 Recommended FDM Print Settings (Working Sample):
 - Material:        PETG (food-safe / water-tight) or PLA+ (fit test)
-- Layer Height:    0.16 mm (for smooth threads & O-ring gland)
+- Layer Height:    0.16 mm (for clean 45-deg helical threads & O-ring gland)
 - Nozzle:          0.4 mm
 - Perimeters:      3 walls (100% solid thin walls)
 - Infill:          20% gyroid
 - Orientation:     Print body tube & cap upright on Z axis, no supports needed
-- O-Ring:          Install standard {m['oring_dash']} silicone 70A O-ring (or print TPU)
+- Off-the-Shelf:   See PROTOTYPE_SHOPPING_LIST.txt and ASSEMBLY_GUIDE.txt in this ZIP!
 
 Recommended SLA Resin Settings (High-Precision Prototype):
 - Material:        Tough / Clear Engineering Resin (0.05 mm layers)
 - Clearance:       Set print_clearance_mm = 0.15 mm for tighter SLA fit
 """
         zf.writestr("PRINT_SETTINGS.txt", print_guide)
+
+        # Include Prototype Build Kit Shopping List & DIY Assembly Guide
+        from . import prototype_kit as pkit
+        zf.writestr("PROTOTYPE_SHOPPING_LIST.txt", pkit.render_shopping_list_txt(project))
+        zf.writestr("ASSEMBLY_GUIDE.txt", pkit.render_assembly_guide_txt(project))
     return buf.getvalue()
 
 
@@ -740,6 +1039,12 @@ def get_latest_params(project) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(pf.content)
+        data.setdefault("thread_pitch_mm", 1.5)
+        data.setdefault(
+            "include_internal_airway",
+            data.get("template_key", "tubular_device") in ("tubular_device", "custom_mechanical"),
+        )
+        data.setdefault("check_valve_od_mm", 6.0)
         data["metrics"] = compute_cad_metrics(data)
         return data
     except Exception:
@@ -747,8 +1052,9 @@ def get_latest_params(project) -> dict[str, Any] | None:
 
 
 def save_params(project, params: dict[str, Any], user=None) -> dict[str, Any]:
+    template_key = params.get("template_key") if params.get("template_key") in MECHANICAL_TEMPLATES else "tubular_device"
     clean = {
-        "template_key": params.get("template_key") if params.get("template_key") in MECHANICAL_TEMPLATES else "tubular_device",
+        "template_key": template_key,
         "mode": params.get("mode") if params.get("mode") in ("print_3d", "production") else "print_3d",
         "outer_diameter_mm": round(max(6.0, float(params.get("outer_diameter_mm", 15.0))), 2),
         "length_mm": round(max(25.0, float(params.get("length_mm", 95.0))), 2),
@@ -756,6 +1062,12 @@ def save_params(project, params: dict[str, Any], user=None) -> dict[str, Any]:
         "target_volume_ml": round(max(0.5, float(params.get("target_volume_ml", 8.0))), 2),
         "print_clearance_mm": round(max(0.05, min(1.0, float(params.get("print_clearance_mm", 0.25)))), 2),
         "draft_angle_deg": round(max(0.5, min(5.0, float(params.get("draft_angle_deg", 1.5)))), 2),
+        "thread_pitch_mm": round(max(0.8, min(3.0, float(params.get("thread_pitch_mm", 1.5)))), 2),
+        "include_internal_airway": _to_bool(
+            params.get("include_internal_airway"),
+            default=(template_key in ("tubular_device", "custom_mechanical")),
+        ),
+        "check_valve_od_mm": round(max(3.0, min(18.0, float(params.get("check_valve_od_mm", 6.0)))), 1),
         "material": str(params.get("material", "Tritan TX2001 / PETG"))[:120],
     }
     clean["metrics"] = compute_cad_metrics(clean)
